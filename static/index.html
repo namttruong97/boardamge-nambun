@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dịch PDF Anh → Việt (Giữ Nguyên Layout &amp; Màu Sắc)</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="badge">PDF Layout &amp; Color Preserving</div>
+      <h1>Dịch PDF Tiếng Anh → Tiếng Việt</h1>
+      <p class="subtitle">
+        Tải lên tài liệu PDF tiếng Anh, hệ thống sẽ dịch sang tiếng Việt và giữ nguyên bố cục, màu chữ, màu nền, bảng biểu và hình ảnh gốc.
+      </p>
+    </header>
+
+    <main class="card">
+      <form id="translateForm">
+        <!-- Dropzone -->
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden />
+          <div class="dropzone-icon">📄</div>
+          <div id="dropzoneText" class="dropzone-text">
+            <strong>Kéo thả file PDF vào đây</strong> hoặc <span class="link">chọn từ máy tính</span>
+          </div>
+          <div class="dropzone-hint">Hỗ trợ file .pdf tối đa 50MB</div>
+        </div>
+
+        <!-- Provider options -->
+        <div class="options-grid">
+          <div class="field">
+            <label for="providerSelect">Công cụ dịch</label>
+            <select id="providerSelect" name="provider">
+              <option value="google" selected>Google Translate (Miễn phí, không cần API key)</option>
+              <option value="gemini">Google Gemini (Chất lượng cao - cần API key)</option>
+              <option value="openai">OpenAI GPT (Chất lượng cao - cần API key)</option>
+            </select>
+          </div>
+
+          <div id="apiKeyGroup" class="field hidden">
+            <label for="apiKeyInput">API Key</label>
+            <input type="password" id="apiKeyInput" placeholder="Nhập API key của bạn..." autocomplete="off" />
+          </div>
+
+          <div id="modelGroup" class="field hidden">
+            <label for="modelInput">Model (tuỳ chọn)</label>
+            <input type="text" id="modelInput" placeholder="Mặc định: gemini-2.5-flash / gpt-4o-mini" />
+          </div>
+        </div>
+
+        <button type="submit" id="submitBtn" class="btn-primary" disabled>
+          Bắt đầu dịch PDF
+        </button>
+      </form>
+
+      <!-- Progress Section -->
+      <section id="progressSection" class="progress-section hidden">
+        <div class="progress-header">
+          <span id="statusMessage">Đang xử lý...</span>
+          <span id="progressPercent">0%</span>
+        </div>
+        <div class="progress-bar-bg">
+          <div id="progressBar" class="progress-bar-fill" style="width: 0%"></div>
+        </div>
+      </section>
+
+      <!-- Error Alert -->
+      <div id="errorAlert" class="alert-error hidden"></div>
+
+      <!-- Result Section -->
+      <section id="resultSection" class="result-section hidden">
+        <div class="result-bar">
+          <div class="result-info">
+            <span class="check-icon">✓</span>
+            <span id="resultSummary">Dịch thành công!</span>
+          </div>
+          <a id="downloadBtn" href="#" class="btn-download" download>
+            ⬇ Tải xuống PDF Tiếng Việt
+          </a>
+        </div>
+
+        <div class="preview-grid">
+          <div class="preview-pane">
+            <div class="preview-title">Bản gốc (Tiếng Anh)</div>
+            <iframe id="originalFrame" title="Original PDF"></iframe>
+          </div>
+          <div class="preview-pane">
+            <div class="preview-title">Bản dịch (Tiếng Việt)</div>
+            <iframe id="translatedFrame" title="Translated PDF"></iframe>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
