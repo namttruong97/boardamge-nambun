@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+/* Pixel theme tokens for the home page (UX Pilot design v2). Prefixed nb- to avoid clashing with Tailwind defaults. */
+@theme {
+  --color-nb-ink: #1e1a2e;
+  --color-nb-ink2: #5b4e64;
+  --color-nb-cream: #fff6e0;
+  --color-nb-parch: #f3e6c8;
+  --color-nb-amber: #e07a2e;
+  --color-nb-gold: #f6c445;
+  --color-nb-rust: #b5643a;
+  --color-nb-moss: #3e7a2b;
+  --color-nb-leaf: #5da83a;
+  --color-nb-sky: #3b83c4;
+  --color-nb-plum: #2a2445;
+  --color-nb-berry: #c8432f;
+  --font-pixel: "Press Start 2P", monospace;
+  --font-vt: VT323, monospace;
+}
+
+@layer base {
+  body {
+    @apply bg-stone-50 text-stone-900 antialiased;
+    margin: 0;
+  }
+}

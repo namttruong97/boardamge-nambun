@@ -1,0 +1,520 @@
+/* Pixel / 16-bit RPG theme for the home page.
+   Ported from UX Pilot design "Boardgame Nam Bun - Trang chu" v5; shared by every page.
+   Rules live in the components layer so Tailwind utilities can override them. */
+
+@layer components {
+  .nb-home {
+    font-family: VT323, monospace;
+    color: #1e1a2e;
+    background: #1e1a2e;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .nb-home :focus-visible {
+    outline: 3px solid #f6c445;
+    outline-offset: 3px;
+  }
+
+  .nb-pixel {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  .nb-checker {
+    background-color: #f3e6c8;
+    background-image: repeating-conic-gradient(#ebdbb6 0 25%, transparent 0 50%);
+    background-size: 16px 16px;
+  }
+
+  .nb-soil {
+    background: repeating-linear-gradient(90deg, #7a4a2a 0 8px, #8a5a36 8px 16px);
+    box-shadow: inset 0 3px 0 #4a8f2f;
+  }
+
+  /* notched pixel panels */
+  .nb-ppanel {
+    background: #fff6e0;
+    box-shadow:
+      0 -4px 0 0 #1e1a2e, 0 4px 0 0 #1e1a2e, -4px 0 0 0 #1e1a2e, 4px 0 0 0 #1e1a2e,
+      inset 0 -4px 0 0 #ebd7ae, inset 0 4px 0 0 #ffffff;
+  }
+
+  .nb-pdrop {
+    filter: drop-shadow(6px 6px 0 rgba(30, 26, 46, 0.28));
+  }
+
+  .nb-pdialog {
+    background: linear-gradient(180deg, #2f4ba8 0%, #1b2a6b 100%);
+    color: #fff;
+    box-shadow:
+      0 -4px 0 0 #fff, 0 4px 0 0 #fff, -4px 0 0 0 #fff, 4px 0 0 0 #fff,
+      0 -8px 0 0 #1e1a2e, 0 8px 0 0 #1e1a2e, -8px 0 0 0 #1e1a2e, 8px 0 0 0 #1e1a2e;
+  }
+
+  .nb-pbtn {
+    font-family: VT323, monospace;
+    line-height: 1;
+    box-shadow:
+      0 -3px 0 0 #1e1a2e, 0 3px 0 0 #1e1a2e, -3px 0 0 0 #1e1a2e, 3px 0 0 0 #1e1a2e,
+      inset 0 -4px 0 0 rgba(0, 0, 0, 0.22), inset 0 3px 0 0 rgba(255, 255, 255, 0.35);
+    transition: transform 80ms steps(2);
+  }
+  .nb-pbtn:hover:not(:disabled) {
+    transform: translateY(-2px);
+  }
+  .nb-pbtn:active:not(:disabled) {
+    transform: translateY(2px);
+    box-shadow:
+      0 -3px 0 0 #1e1a2e, 0 3px 0 0 #1e1a2e, -3px 0 0 0 #1e1a2e, 3px 0 0 0 #1e1a2e,
+      inset 0 4px 0 0 rgba(0, 0, 0, 0.22);
+  }
+  .nb-pbtn:disabled {
+    transform: none;
+    cursor: not-allowed;
+  }
+
+  .nb-ptag {
+    font-family: VT323, monospace;
+    background: #fff6e0;
+    box-shadow:
+      0 -3px 0 0 #1e1a2e, 0 3px 0 0 #1e1a2e, -3px 0 0 0 #1e1a2e, 3px 0 0 0 #1e1a2e,
+      inset 0 -3px 0 0 #ebd7ae;
+  }
+  .nb-ptag:hover {
+    background: #ffe9b8;
+  }
+  .nb-ptag.is-on {
+    background: #e07a2e;
+    color: #fff;
+    box-shadow:
+      0 -3px 0 0 #1e1a2e, 0 3px 0 0 #1e1a2e, -3px 0 0 0 #1e1a2e, 3px 0 0 0 #1e1a2e,
+      inset 0 -3px 0 0 #a8521c;
+  }
+  .nb-ptag.is-on::before {
+    content: '►';
+    margin-right: 4px;
+  }
+
+  .nb-pbadge {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 8px;
+    line-height: 1;
+    padding: 5px 6px 4px;
+    box-shadow: 0 -2px 0 0 #1e1a2e, 0 2px 0 0 #1e1a2e, -2px 0 0 0 #1e1a2e, 2px 0 0 0 #1e1a2e;
+  }
+
+  .nb-pcard {
+    background: #fff6e0;
+    box-shadow:
+      0 -4px 0 0 #1e1a2e, 0 4px 0 0 #1e1a2e, -4px 0 0 0 #1e1a2e, 4px 0 0 0 #1e1a2e,
+      inset 0 -5px 0 0 #ebd7ae;
+    filter: drop-shadow(6px 6px 0 rgba(30, 26, 46, 0.25));
+    transition: transform 150ms steps(3), filter 150ms steps(3);
+  }
+  .nb-pcard:hover {
+    transform: translateY(-6px);
+    filter: drop-shadow(6px 12px 0 rgba(30, 26, 46, 0.25));
+  }
+
+  .nb-price {
+    color: #c85a14;
+    text-shadow: 2px 2px 0 #f6c445;
+  }
+
+  .nb-wood-sign {
+    background: #8a5a36;
+    box-shadow:
+      0 -4px 0 0 #2a1a0e, 0 4px 0 0 #2a1a0e, -4px 0 0 0 #2a1a0e, 4px 0 0 0 #2a1a0e,
+      inset 0 3px 0 0 #b47a4a, inset 0 -4px 0 0 #6e4527;
+  }
+  .nb-cabinet {
+    background: repeating-linear-gradient(90deg, #4e2e16 0 24px, #56341b 24px 48px);
+    box-shadow:
+      0 -4px 0 0 #1e1a2e, 0 4px 0 0 #1e1a2e, -4px 0 0 0 #1e1a2e, 4px 0 0 0 #1e1a2e,
+      inset 0 6px 0 0 #3a2210;
+  }
+  .nb-plank {
+    background: #b47a4a;
+    box-shadow: inset 0 4px 0 0 #d49a62, inset 0 -6px 0 0 #7a4a2a;
+  }
+
+  .nb-blink {
+    animation: nb-blink 1s steps(1) infinite;
+  }
+  .nb-bob {
+    animation: nb-bob 1.4s infinite;
+  }
+  .nb-pop {
+    animation: nb-pop 0.35s steps(3);
+  }
+
+  /* pixel accent mark over the "U" in NAM BÚN (Press Start 2P has no Vietnamese glyphs) */
+  .nb-acc {
+    position: relative;
+    display: inline-block;
+  }
+  .nb-acc::after {
+    content: '';
+    position: absolute;
+    left: 46%;
+    top: -0.42em;
+    width: 0.25em;
+    height: 0.125em;
+    background: currentColor;
+    box-shadow: 0.125em -0.125em 0 currentColor;
+  }
+
+  .nb-no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .nb-no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .nb-home select {
+    appearance: none;
+    -webkit-appearance: none;
+  }
+
+  .nb-drawer-enter {
+    animation: nb-slide-in 0.25s steps(5);
+  }
+}
+
+@keyframes nb-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes nb-bob {
+  0%,
+  49.9% {
+    transform: translateY(0);
+  }
+  50%,
+  100% {
+    transform: translateY(-4px);
+  }
+}
+/* vertical only — horizontal centring comes from Tailwind's `translate` (-translate-x-1/2) */
+@keyframes nb-pop {
+  0% {
+    transform: translateY(8px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes nb-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nb-bob,
+  .nb-blink,
+  .nb-pop,
+  .nb-drawer-enter {
+    animation: none;
+  }
+}
+
+/* =====================================================================
+   ADMIN — pixel skin applied over the admin page's Tailwind markup.
+   Tailwind v4 utilities read their colors / radii / text sizes from CSS
+   variables, so re-pointing those variables inside .nb-admin re-themes
+   every stone/amber/emerald/red/rose/sky utility to the pixel palette.
+   Unlayered on purpose: it must win over the utilities layer.
+   ===================================================================== */
+.nb-admin {
+  /* ink → parchment ramp (stone) */
+  --color-stone-50: #fff6e0;
+  --color-stone-100: #f3e6c8;
+  --color-stone-200: #e2cc9c;
+  --color-stone-300: #c9b48a;
+  --color-stone-400: #8f8299;
+  --color-stone-500: #6e6279;
+  --color-stone-600: #5b4e64;
+  --color-stone-700: #463c55;
+  --color-stone-800: #2e2840;
+  --color-stone-900: #1e1a2e;
+  --color-stone-950: #120f1c;
+  /* amber / gold */
+  --color-amber-50: #fff1d6;
+  --color-amber-100: #ffe3b0;
+  --color-amber-200: #f8cc86;
+  --color-amber-300: #f2b062;
+  --color-amber-400: #ea9645;
+  --color-amber-500: #e07a2e;
+  --color-amber-600: #e07a2e;
+  --color-amber-700: #b85e1e;
+  --color-amber-800: #8e4514;
+  --color-amber-900: #6a330e;
+  /* moss (success) */
+  --color-emerald-50: #e8f4dc;
+  --color-emerald-100: #d3ebbe;
+  --color-emerald-200: #a9d58a;
+  --color-emerald-500: #5da83a;
+  --color-emerald-600: #3e7a2b;
+  --color-emerald-700: #346823;
+  --color-emerald-800: #2a541c;
+  /* berry (danger) */
+  --color-red-50: #fbe4de;
+  --color-red-100: #f6cfc6;
+  --color-red-200: #eba597;
+  --color-red-600: #c8432f;
+  --color-red-700: #a8361f;
+  --color-red-800: #852a18;
+  --color-rose-50: #fbe4de;
+  --color-rose-100: #f6cfc6;
+  --color-rose-200: #eba597;
+  --color-rose-600: #c8432f;
+  --color-rose-700: #a8361f;
+  --color-rose-800: #852a18;
+  /* sky */
+  --color-sky-50: #e0eef9;
+  --color-sky-100: #c6dff3;
+  --color-sky-600: #3b83c4;
+  --color-sky-700: #2f6ba3;
+  /* square corners everywhere */
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-2xl: 0;
+  --radius-3xl: 0;
+  /* VT323 needs bigger sizes to read like the home page */
+  --text-xs: 1.05rem;
+  --text-xs--line-height: 1.25;
+  --text-sm: 1.2rem;
+  --text-sm--line-height: 1.3;
+  --text-base: 1.35rem;
+  --text-base--line-height: 1.35;
+  --text-lg: 1.55rem;
+  --text-lg--line-height: 1.3;
+  --text-xl: 1.75rem;
+  --text-xl--line-height: 1.25;
+  --text-2xl: 2.2rem;
+  --text-2xl--line-height: 1.1;
+  --text-3xl: 2.8rem;
+  --text-3xl--line-height: 1.05;
+  --font-weight-medium: 400;
+  --font-weight-semibold: 400;
+  --font-weight-bold: 400;
+
+  font-family: VT323, monospace;
+  color: #1e1a2e;
+}
+.nb-admin .font-mono { font-family: VT323, monospace; letter-spacing: 0.2em; }
+.nb-admin .rounded-full { border-radius: 0; }
+.nb-admin ::placeholder { color: #6e627999; }
+
+/* Panels & cards (rounded-2xl in the markup) → notched pixel panels */
+.nb-admin .rounded-2xl {
+  border: 0;
+  box-shadow:
+    0 -4px 0 0 #1e1a2e, 0 4px 0 0 #1e1a2e, -4px 0 0 0 #1e1a2e, 4px 0 0 0 #1e1a2e,
+    inset 0 -4px 0 0 #ebd7ae, 10px 10px 0 0 rgba(30, 26, 46, 0.22);
+}
+.nb-admin .bg-white { background-color: #fff6e0; }
+
+/* Smaller framed boxes (rounded-xl/lg divs with a border) → 3px pixel frame */
+.nb-admin :is(div, section, form, ul, li, label, p, span, table).border:is(.rounded-xl, .rounded-lg, .rounded-md) {
+  border-width: 3px;
+}
+
+/* Buttons & button-like links → chunky pixel buttons */
+.nb-admin :is(button, a):is(.rounded-xl, .rounded-lg, .rounded-md) {
+  border: 0;
+  box-shadow:
+    0 -3px 0 0 #1e1a2e, 0 3px 0 0 #1e1a2e, -3px 0 0 0 #1e1a2e, 3px 0 0 0 #1e1a2e,
+    inset 0 -4px 0 0 rgba(0, 0, 0, 0.18), inset 0 3px 0 0 rgba(255, 255, 255, 0.35);
+  transition: transform 80ms steps(2), background-color 0s;
+}
+.nb-admin :is(button, a):is(.rounded-xl, .rounded-lg, .rounded-md):hover:not(:disabled) { transform: translateY(-2px); }
+.nb-admin :is(button, a):is(.rounded-xl, .rounded-lg, .rounded-md):active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    0 -3px 0 0 #1e1a2e, 0 3px 0 0 #1e1a2e, -3px 0 0 0 #1e1a2e, 3px 0 0 0 #1e1a2e,
+    inset 0 4px 0 0 rgba(0, 0, 0, 0.22);
+}
+.nb-admin button:disabled { cursor: not-allowed; }
+
+/* Form fields → pixel tags */
+.nb-admin :is(input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']), select, textarea) {
+  border: 0 !important;
+  background-color: #fff6e0;
+  color: #1e1a2e;
+  box-shadow:
+    0 -3px 0 0 #1e1a2e, 0 3px 0 0 #1e1a2e, -3px 0 0 0 #1e1a2e, 3px 0 0 0 #1e1a2e,
+    inset 0 -3px 0 0 #ebd7ae !important;
+}
+.nb-admin :is(input, select, textarea):focus {
+  background-color: #fff;
+  outline: 3px solid #f6c445 !important;
+  outline-offset: 3px;
+}
+.nb-admin :is(input, select, textarea):disabled { opacity: 0.6; }
+.nb-admin input[type='checkbox'],
+.nb-admin input[type='radio'] { accent-color: #e07a2e; width: 1.1rem; height: 1.1rem; }
+
+/* Tables: ink header bar, dotted row separators */
+.nb-admin table { border-collapse: separate; border-spacing: 0; }
+.nb-admin thead tr { background: #2a2445; color: #fff6e0; }
+.nb-admin thead th { color: #f6c445; font-size: 1.15rem; text-transform: uppercase; letter-spacing: 0.04em; }
+
+/* Modal backdrops */
+.nb-admin .bg-black\/50 { background-color: rgba(14, 12, 26, 0.75); }
+
+/* Pixel admin tabs */
+.nb-admin-tab {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-family: VT323, monospace;
+  font-size: 1.35rem;
+  line-height: 1;
+  padding: 0.45rem 0.9rem;
+  background: #fff6e0;
+  color: #1e1a2e;
+  box-shadow: 0 -3px 0 0 #1e1a2e, 0 3px 0 0 #1e1a2e, -3px 0 0 0 #1e1a2e, 3px 0 0 0 #1e1a2e, inset 0 -3px 0 0 #ebd7ae;
+}
+.nb-admin-tab:hover { background: #ffe9b8; }
+.nb-admin-tab[aria-selected='true'] {
+  background: #e07a2e;
+  color: #fff;
+  box-shadow: 0 -3px 0 0 #1e1a2e, 0 3px 0 0 #1e1a2e, -3px 0 0 0 #1e1a2e, 3px 0 0 0 #1e1a2e, inset 0 -3px 0 0 #a8521c;
+}
+.nb-admin-tab[aria-selected='true']::before { content: '► '; }
+.nb-pop-in { animation: nb-pop-in 0.3s steps(3); }
+@keyframes nb-pop-in { from { transform: translateY(8px); } to { transform: translateY(0); } }
+
+/* =====================================================================
+   PIXEL CURSORS — drawn at 2× (see assets/cursors). Unlayered so they win
+   over utilities; native keywords stay as the fallback.
+   ===================================================================== */
+html,
+body {
+  cursor: url('../assets/cursors/arrow.png') 0 0, default;
+}
+a[href],
+button,
+summary,
+select,
+label[for],
+label:has(> input[type='checkbox']),
+label:has(> input[type='radio']),
+[role='button'],
+[role='tab'],
+[role='radio'],
+input[type='checkbox'],
+input[type='radio'],
+input[type='file'],
+input[type='submit'],
+input[type='button'],
+.cursor-pointer {
+  cursor: url('../assets/cursors/hand.png') 9 1, pointer;
+}
+input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='submit']):not([type='button']):not([type='range']),
+textarea,
+[contenteditable='true'] {
+  cursor: url('../assets/cursors/text.png') 7 16, text;
+}
+:disabled,
+[aria-disabled='true'],
+.cursor-not-allowed {
+  cursor: not-allowed !important;
+}
+
+/* Phones: admin tables keep readable columns and scroll sideways inside their overflow-x-auto wrapper */
+@media (max-width: 1023px) {
+  .nb-admin table { min-width: 720px; }
+  .nb-admin td, .nb-admin th { white-space: nowrap; }
+  .nb-admin td .truncate, .nb-admin td p { white-space: normal; }
+}
+
+/* =====================================================================
+   PIXEL SCROLLBARS — Chrome / Edge / Safari get the full look (frame,
+   bevelled amber thumb with grip, pixel arrow buttons). Firefox only
+   supports colours, so it gets those via the @supports fallback.
+   Note: Chrome ≥121 ignores ::-webkit-scrollbar on any element that sets
+   scrollbar-color/-width, so those are only set where webkit isn't available.
+   ===================================================================== */
+::-webkit-scrollbar {
+  width: 16px;
+  height: 16px;
+  background: #1e1a2e;
+}
+::-webkit-scrollbar-track {
+  background-color: #f3e6c8;
+  background-image: repeating-conic-gradient(#ebdbb6 0 25%, transparent 0 50%);
+  background-size: 8px 8px;
+  box-shadow: inset 0 0 0 2px #1e1a2e;
+}
+::-webkit-scrollbar-thumb {
+  background-color: #e07a2e;
+  /* 3-line grip in the middle */
+  background-image:
+    linear-gradient(#1e1a2e, #1e1a2e),
+    linear-gradient(#1e1a2e, #1e1a2e),
+    linear-gradient(#1e1a2e, #1e1a2e);
+  background-repeat: no-repeat;
+  border: 2px solid #1e1a2e;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.4), inset -2px -2px 0 rgba(0, 0, 0, 0.28);
+}
+::-webkit-scrollbar-thumb:vertical {
+  min-height: 32px;
+  background-size: 6px 2px, 6px 2px, 6px 2px;
+  background-position: center calc(50% - 4px), center, center calc(50% + 4px);
+}
+::-webkit-scrollbar-thumb:horizontal {
+  min-width: 32px;
+  background-size: 2px 6px, 2px 6px, 2px 6px;
+  background-position: calc(50% - 4px) center, center, calc(50% + 4px) center;
+}
+::-webkit-scrollbar-thumb:hover { background-color: #f0903e; }
+::-webkit-scrollbar-thumb:active { background-color: #c8691f; }
+::-webkit-scrollbar-corner { background: #1e1a2e; }
+
+/* pixel arrow buttons (16×16, drawn on the pixel grid) */
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-button:vertical:start:decrement,
+::-webkit-scrollbar-button:vertical:end:increment,
+::-webkit-scrollbar-button:horizontal:start:decrement,
+::-webkit-scrollbar-button:horizontal:end:increment {
+  display: block;
+  width: 16px;
+  height: 16px;
+  background-color: #fff6e0;
+  background-size: 16px 16px;
+}
+::-webkit-scrollbar-button:hover { background-color: #ffe9b8; }
+::-webkit-scrollbar-button:active { background-color: #f6c445; }
+::-webkit-scrollbar-button:vertical:start:decrement {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='none' stroke='%231e1a2e' stroke-width='2' d='M1 1h14v14H1z'/%3E%3Cpath fill='%231e1a2e' d='M7 5h2v1h1v1h1v1h1v2H4V8h1V7h1V6h1z'/%3E%3C/svg%3E");
+}
+::-webkit-scrollbar-button:vertical:end:increment {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='none' stroke='%231e1a2e' stroke-width='2' d='M1 1h14v14H1z'/%3E%3Cpath fill='%231e1a2e' d='M4 6h8v2h-1v1h-1v1H9v1H7v-1H6V9H5V8H4z'/%3E%3C/svg%3E");
+}
+::-webkit-scrollbar-button:horizontal:start:decrement {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='none' stroke='%231e1a2e' stroke-width='2' d='M1 1h14v14H1z'/%3E%3Cpath fill='%231e1a2e' d='M5 7h1V6h1V5h1V4h2v8H8v-1H7v-1H6V9H5z'/%3E%3C/svg%3E");
+}
+::-webkit-scrollbar-button:horizontal:end:increment {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='none' stroke='%231e1a2e' stroke-width='2' d='M1 1h14v14H1z'/%3E%3Cpath fill='%231e1a2e' d='M6 4h2v1h1v1h1v1h1v2h-1v1H9v1H8v1H6z'/%3E%3C/svg%3E");
+}
+
+/* Firefox: colours only */
+@supports not selector(::-webkit-scrollbar) {
+  html,
+  * {
+    scrollbar-color: #e07a2e #f3e6c8;
+  }
+  .nb-no-scrollbar {
+    scrollbar-width: none;
+  }
+}

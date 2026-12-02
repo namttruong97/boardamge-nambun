@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -36,6 +36,15 @@ class TextSegment:
     is_italic: bool
     align: int = pymupdf.TEXT_ALIGN_LEFT
     translated_text: str = ""
+    obstacles: list[pymupdf.Rect] = field(default_factory=list)
+
+
+def _is_icon_glyph_span(span: dict) -> bool:
+    """Spans made only of private-use glyphs are inline icons from a symbol font."""
+    text = span.get("text", "")
+    return bool(text.strip()) and all(
+        0xE000 <= ord(c) <= 0xF8FF or c.isspace() for c in text
+    )
 
 
 def _int_to_rgb(color_int: int) -> tuple[float, float, float]:
@@ -101,6 +110,7 @@ def _extract_segments(page: pymupdf.Page) -> list[TextSegment]:
         flags=pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_PRESERVE_LIGATURES,
     )
     segments: list[TextSegment] = []
+    icon_glyph_rects: list[pymupdf.Rect] = []
 
     for block in text_dict.get("blocks", []):
         if block.get("type") != 0:
@@ -113,7 +123,10 @@ def _extract_segments(page: pymupdf.Page) -> list[TextSegment]:
         # Build per-line summaries first
         line_infos: list[dict] = []
         for line in lines:
-            spans = [s for s in line.get("spans", []) if s.get("text", "").strip()]
+            all_spans = [s for s in line.get("spans", []) if s.get("text", "").strip()]
+            icon_spans = [s for s in all_spans if _is_icon_glyph_span(s)]
+            icon_glyph_rects.extend(pymupdf.Rect(s["bbox"]) for s in icon_spans)
+            spans = [s for s in all_spans if not _is_icon_glyph_span(s)]
             if not spans:
                 continue
 
@@ -189,7 +202,118 @@ def _extract_segments(page: pymupdf.Page) -> list[TextSegment]:
                 )
             )
 
+    for seg in segments:
+        seg.obstacles = [r for r in icon_glyph_rects if r.intersects(seg.rect)]
     return segments
+
+
+def _page_icon_rects(page: pymupdf.Page) -> list[pymupdf.Rect]:
+    """Small images and small vector shapes on the page: candidate inline icons."""
+    rects: list[pymupdf.Rect] = []
+    try:
+        for info in page.get_image_info():
+            r = pymupdf.Rect(info["bbox"])
+            if 4 <= r.width <= 60 and 4 <= r.height <= 60:
+                rects.append(r)
+        for d in page.get_drawings():
+            r = pymupdf.Rect(d["rect"])
+            if 5 <= r.width <= 40 and 5 <= r.height <= 40 and d.get("fill") is not None:
+                rects.append(r)
+    except Exception:
+        pass
+    return rects
+
+
+def _attach_icon_obstacles(segments: list[TextSegment], icons: list[pymupdf.Rect]) -> None:
+    """Attach icons that sit inside a segment's text area so text can flow around them."""
+    for seg in segments:
+        inner = pymupdf.Rect(seg.rect.x0 + 1, seg.rect.y0 + 1, seg.rect.x1 - 1, seg.rect.y1 - 1)
+        for r in icons:
+            if r.intersects(inner) and r.width < seg.rect.width * 0.5 and r not in seg.obstacles:
+                seg.obstacles.append(r)
+
+
+def _flow_text_around(
+    page: pymupdf.Page,
+    segment: TextSegment,
+    font: pymupdf.Font,
+    text: str,
+) -> bool:
+    """Lay translated words into segment.rect, skipping horizontal bands covered by icons.
+
+    Returns True if everything fitted (text is drawn only on success).
+    """
+    rect = segment.rect
+    pad = 2.0
+    obstacles = [pymupdf.Rect(o.x0 - pad, o.y0 - 1, o.x1 + pad, o.y1 + 1) for o in segment.obstacles]
+    words = text.split()
+    min_size = max(5.0, segment.font_size * 0.55)
+    size = segment.font_size
+
+    while size >= min_size:
+        lh = size * 1.2
+        space = font.text_length(" ", fontsize=size)
+        placed: list[tuple[float, float, str]] = []
+        y = rect.y0
+        idx = 0
+        ok = True
+        while idx < len(words):
+            if y + lh > rect.y1 + 0.5:
+                ok = False
+                break
+            band = pymupdf.Rect(rect.x0, y, rect.x1, y + lh)
+            # free horizontal intervals on this line
+            blocked = sorted(
+                (max(o.x0, rect.x0), min(o.x1, rect.x1))
+                for o in obstacles
+                if o.intersects(band)
+            )
+            free: list[tuple[float, float]] = []
+            cursor = rect.x0
+            for bx0, bx1 in blocked:
+                if bx0 > cursor:
+                    free.append((cursor, bx0))
+                cursor = max(cursor, bx1)
+            if cursor < rect.x1:
+                free.append((cursor, rect.x1))
+
+            for fx0, fx1 in free:
+                line_words: list[str] = []
+                width = 0.0
+                avail = fx1 - fx0
+                while idx < len(words):
+                    w = words[idx]
+                    ww = font.text_length(w, fontsize=size)
+                    need = ww if not line_words else width + space + ww
+                    if need <= avail:
+                        line_words.append(w)
+                        width = need
+                        idx += 1
+                    elif not line_words and avail >= rect.width * 0.5:
+                        # overlong unbreakable word: place it rather than loop forever
+                        line_words.append(w)
+                        width = ww
+                        idx += 1
+                    else:
+                        break
+                if line_words:
+                    x = fx0
+                    if segment.align == pymupdf.TEXT_ALIGN_CENTER and len(free) == 1:
+                        x = fx0 + max(0.0, (fx1 - fx0 - width) / 2)
+                    elif segment.align == pymupdf.TEXT_ALIGN_RIGHT and len(free) == 1:
+                        x = fx1 - width
+                    placed.append((x, y + size * 0.95, " ".join(line_words)))
+                if idx >= len(words):
+                    break
+            y += lh
+        if ok:
+            tw = pymupdf.TextWriter(page.rect, color=segment.color)
+            for x, baseline, line in placed:
+                tw.append((x, baseline), line, font=font, fontsize=size)
+            tw.write_text(page)
+            return True
+        size -= max(0.5, segment.font_size * 0.06)
+    return False
 
 
 def _choose_font_key(is_bold: bool, is_italic: bool) -> str:
@@ -211,6 +335,15 @@ def _insert_fitted_text(
     font_key = _choose_font_key(segment.is_bold, segment.is_italic)
     font_name = font_name_map.get(font_key, "helv")
     text = segment.translated_text or segment.text
+
+    if segment.obstacles and font_name in font_name_map.values():
+        key = next(k for k, v in font_name_map.items() if v == font_name)
+        try:
+            font = pymupdf.Font(fontfile=str(FONT_FILES[key]))
+            if _flow_text_around(page, segment, font, text):
+                return
+        except Exception:
+            pass  # fall back to the standard fitted textbox
 
     target_rect = pymupdf.Rect(segment.rect)
     size = segment.font_size
@@ -272,6 +405,11 @@ def translate_pdf(
     total_segments = 0
 
     try:
+        if progress_callback:
+            progress_callback(0, total_pages, "Đang phân tích thuật ngữ của boardgame...")
+        provider.prepare(
+            [seg.text for p in doc for seg in _extract_segments(p)]
+        )
         for page_idx in range(total_pages):
             page = doc[page_idx]
             if progress_callback:
@@ -284,6 +422,7 @@ def translate_pdf(
             segments = _extract_segments(page)
             if not segments:
                 continue
+            _attach_icon_obstacles(segments, _page_icon_rects(page))
 
             texts = [seg.text for seg in segments]
             translated = provider.translate_batch(

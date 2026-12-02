@@ -89,13 +89,10 @@ dropzone.addEventListener("drop", (e) => {
 });
 
 providerSelect.addEventListener("change", () => {
-  const needsKey = providerSelect.value !== "google";
-  apiKeyGroup.classList.toggle("hidden", !needsKey);
-  modelGroup.classList.toggle("hidden", !needsKey);
   if (providerSelect.value === "gemini") {
-    modelInput.placeholder = "Mặc định: gemini-2.5-flash";
+    modelInput.placeholder = "Mặc định: gemini-4-hydrogen";
   } else if (providerSelect.value === "openai") {
-    modelInput.placeholder = "Mặc định: gpt-4o-mini";
+    modelInput.placeholder = "Mặc định: gpt-6.2-sol";
   }
 });
 

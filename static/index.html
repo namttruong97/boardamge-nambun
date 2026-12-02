@@ -25,7 +25,7 @@
           <div id="dropzoneText" class="dropzone-text">
             <strong>Kéo thả file PDF vào đây</strong> hoặc <span class="link">chọn từ máy tính</span>
           </div>
-          <div class="dropzone-hint">Hỗ trợ file .pdf tối đa 50MB</div>
+          <div class="dropzone-hint">Hỗ trợ file .pdf tối đa 30MB</div>
         </div>
 
         <!-- Provider options -->
@@ -33,20 +33,19 @@
           <div class="field">
             <label for="providerSelect">Công cụ dịch</label>
             <select id="providerSelect" name="provider">
-              <option value="google" selected>Google Translate (Miễn phí, không cần API key)</option>
-              <option value="gemini">Google Gemini (Chất lượng cao - cần API key)</option>
+              <option value="gemini" selected>Google Gemini (Chất lượng cao - cần API key)</option>
               <option value="openai">OpenAI GPT (Chất lượng cao - cần API key)</option>
             </select>
           </div>
 
-          <div id="apiKeyGroup" class="field hidden">
+          <div id="apiKeyGroup" class="field">
             <label for="apiKeyInput">API Key</label>
             <input type="password" id="apiKeyInput" placeholder="Nhập API key của bạn..." autocomplete="off" />
           </div>
 
-          <div id="modelGroup" class="field hidden">
+          <div id="modelGroup" class="field">
             <label for="modelInput">Model (tuỳ chọn)</label>
-            <input type="text" id="modelInput" placeholder="Mặc định: gemini-2.5-flash / gpt-4o-mini" />
+            <input type="text" id="modelInput" placeholder="Mặc định: gemini-4-hydrogen / gpt-6.2-sol" />
           </div>
         </div>
 

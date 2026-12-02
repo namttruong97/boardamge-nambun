@@ -1,0 +1,902 @@
+[
+ {
+  "en": "Deck",
+  "vi": "Chồng bài",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Chồng bài úp để rút chung (khác với Hand là bài trên tay).",
+  "example_en": "Shuffle the deck and place it face-down.",
+  "example_vi": "Xào chồng bài và đặt úp xuống."
+ },
+ {
+  "en": "Discard pile",
+  "vi": "Chồng bài bỏ",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Nơi đặt các lá bài đã dùng hoặc bị loại bỏ (thường đặt ngửa).",
+  "example_en": "Place used cards into the discard pile.",
+  "example_vi": "Đặt các lá bài đã dùng vào chồng bài bỏ."
+ },
+ {
+  "en": "Hand",
+  "vi": "Bài trên tay",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Những lá bài người chơi đang cầm và giữ bí mật.",
+  "example_en": "You may hold up to 5 cards in your hand.",
+  "example_vi": "Bạn có thể giữ tối đa 5 lá bài trên tay."
+ },
+ {
+  "en": "Token",
+  "vi": "Thẻ đánh dấu / Xu",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Vật phẩm nhỏ (bìa cứng/nhựa) dùng để đếm điểm, tiền, máu...",
+  "example_en": "Take 2 gold tokens from the supply.",
+  "example_vi": "Lấy 2 thẻ đánh dấu vàng từ kho chung."
+ },
+ {
+  "en": "Meeple",
+  "vi": "Nhân công",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Quân cờ hình người đặc trưng (đã chuẩn hóa thành Nhân công).",
+  "example_en": "Place 1 of your meeples on an empty space.",
+  "example_vi": "Đặt 1 nhân công của bạn vào một ô trống."
+ },
+ {
+  "en": "Worker",
+  "vi": "Nhân công",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Quân nhân công dùng để cử đi thực hiện hành động trên bàn.",
+  "example_en": "Retrieve all your workers at the end of the round.",
+  "example_vi": "Thu hồi toàn bộ nhân công của bạn vào cuối vòng."
+ },
+ {
+  "en": "Board",
+  "vi": "Bàn chơi",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Bảng lớn đặt ở giữa bàn làm không gian chơi chính.",
+  "example_en": "Place the main board in the center of the table.",
+  "example_vi": "Đặt bàn chơi chính ở giữa bàn."
+ },
+ {
+  "en": "Player board / Mat",
+  "vi": "Bảng cá nhân",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Bảng riêng của từng người chơi để quản lý tài nguyên/chỉ số.",
+  "example_en": "Keep your resources on your player board.",
+  "example_vi": "Giữ tài nguyên của bạn trên bảng cá nhân."
+ },
+ {
+  "en": "Tile",
+  "vi": "Mảnh ghép",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Các miếng bìa cứng (vuông, lục giác...) dùng để ghép bản đồ.",
+  "example_en": "Draw a terrain tile and add it to the map.",
+  "example_vi": "Rút 1 mảnh ghép địa hình và thêm vào bản đồ."
+ },
+ {
+  "en": "Die / Dice",
+  "vi": "Xúc xắc",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Die là số ít (1 viên), Dice là số nhiều (nhiều viên).",
+  "example_en": "Roll 2 dice and sum the results.",
+  "example_vi": "Đổ 2 viên xúc xắc và cộng tổng kết quả."
+ },
+ {
+  "en": "Resource",
+  "vi": "Tài nguyên",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Vật phẩm dùng để chi trả, xây dựng (gỗ, đá, vàng, năng lượng...).",
+  "example_en": "Spend 3 wood resources to build a house.",
+  "example_vi": "Chi 3 tài nguyên gỗ để xây một ngôi nhà."
+ },
+ {
+  "en": "Miniature / Mini",
+  "vi": "Mô hình",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Tượng nhân vật/quái vật chi tiết bằng nhựa (thường ở Ameritrash/RPG).",
+  "example_en": "Move your hero miniature up to 4 spaces.",
+  "example_vi": "Di chuyển mô hình anh hùng của bạn tối đa 4 ô."
+ },
+ {
+  "en": "Pawn",
+  "vi": "Quân cờ",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Quân cờ đại diện cho vị trí người chơi trên bản đồ hoặc thanh điểm.",
+  "example_en": "Advance your scoring pawn 5 spaces.",
+  "example_vi": "Tiến quân cờ tính điểm của bạn lên 5 ô."
+ },
+ {
+  "en": "Marker / Cube",
+  "vi": "Khối đánh dấu",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Khối gỗ/nhựa nhỏ dùng để đánh dấu mức tài nguyên hoặc quyền sở hữu.",
+  "example_en": "Place a marker on the track to record your level.",
+  "example_vi": "Đặt một khối đánh dấu lên thanh đo để ghi lại cấp độ."
+ },
+ {
+  "en": "Track",
+  "vi": "Thanh đo / Thang điểm",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Dãy ô đánh số trên bàn chơi dùng để theo dõi điểm số, vòng chơi, chỉ số.",
+  "example_en": "Move your marker forward on the victory track.",
+  "example_vi": "Di chuyển khối đánh dấu tiến lên trên thang điểm chiến thắng."
+ },
+ {
+  "en": "Standee",
+  "vi": "Quân đứng",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Hình nhân vật bằng bìa cứng gắn trên đế nhựa.",
+  "example_en": "Set up the monster standees on the spawn spaces.",
+  "example_vi": "Đặt các quân đứng quái vật vào các ô xuất hiện."
+ },
+ {
+  "en": "Player aid / Reference card",
+  "vi": "Thẻ tóm tắt luật",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Thẻ hỗ trợ tóm tắt thứ tự lượt và biểu tượng cho người chơi tra cứu.",
+  "example_en": "Give each player 1 player aid card.",
+  "example_vi": "Phát cho mỗi người chơi 1 thẻ tóm tắt luật."
+ },
+ {
+  "en": "Screen / Player screen",
+  "vi": "Tấm chắn",
+  "pos": "Noun",
+  "category": "Thành phần trò chơi (Components)",
+  "note": "Tấm bìa gập giúp che giấu tài nguyên hoặc lựa chọn bí mật của người chơi.",
+  "example_en": "Hide your coins behind your player screen.",
+  "example_vi": "Giấu số xu của bạn phía sau tấm chắn."
+ },
+ {
+  "en": "Setup",
+  "vi": "Thiết lập ván chơi",
+  "pos": "Noun / Verb",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Các bước chuẩn bị bàn cờ, chia bài trước khi bắt đầu.",
+  "example_en": "Follow these steps during game setup.",
+  "example_vi": "Thực hiện các bước sau trong quá trình thiết lập ván chơi."
+ },
+ {
+  "en": "Starting player / First player",
+  "vi": "Người chơi đầu tiên",
+  "pos": "Noun",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Người thực hiện lượt đi đầu tiên của ván hoặc vòng.",
+  "example_en": "The youngest player becomes the starting player.",
+  "example_vi": "Người chơi nhỏ tuổi nhất trở thành người chơi đầu tiên."
+ },
+ {
+  "en": "First player marker",
+  "vi": "Thẻ người chơi đầu tiên",
+  "pos": "Noun",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Vật đánh dấu người giữ quyền đi trước trong vòng hiện tại.",
+  "example_en": "Pass the first player marker to the left.",
+  "example_vi": "Chuyển thẻ người chơi đầu tiên sang bên trái."
+ },
+ {
+  "en": "Clockwise",
+  "vi": "Theo chiều kim đồng hồ",
+  "pos": "Adverb",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Hướng di chuyển lượt chơi phổ biến nhất.",
+  "example_en": "Play proceeds clockwise around the table.",
+  "example_vi": "Lượt chơi tiếp tục theo chiều kim đồng hồ quanh bàn."
+ },
+ {
+  "en": "Counter-clockwise",
+  "vi": "Ngược chiều kim đồng hồ",
+  "pos": "Adverb",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Hướng di chuyển ngược lại chiều kim đồng hồ.",
+  "example_en": "Pass your hand counter-clockwise.",
+  "example_vi": "Chuyền bài trên tay ngược chiều kim đồng hồ."
+ },
+ {
+  "en": "Round",
+  "vi": "Vòng chơi",
+  "pos": "Noun",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Một chu kỳ mà tất cả người chơi đều đã thực hiện xong lượt của mình.",
+  "example_en": "The game is played over 6 rounds.",
+  "example_vi": "Ván chơi diễn ra trong 6 vòng chơi."
+ },
+ {
+  "en": "Turn",
+  "vi": "Lượt chơi",
+  "pos": "Noun",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Khoảng thời gian một người chơi thực hiện các hành động của riêng họ.",
+  "example_en": "On your turn, you may perform up to 2 actions.",
+  "example_vi": "Trong lượt chơi của bạn, bạn có thể thực hiện tối đa 2 hành động."
+ },
+ {
+  "en": "Phase",
+  "vi": "Giai đoạn",
+  "pos": "Noun",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Các bước nhỏ bên trong một lượt hoặc một vòng (VD: Giai đoạn rút bài).",
+  "example_en": "Each round consists of 3 phases.",
+  "example_vi": "Mỗi vòng chơi bao gồm 3 giai đoạn."
+ },
+ {
+  "en": "Step",
+  "vi": "Bước",
+  "pos": "Noun",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Phần nhỏ nhất nằm trong một Giai đoạn (Phase).",
+  "example_en": "Resolve the combat phase in the following steps.",
+  "example_vi": "Giải quyết giai đoạn giao tranh theo các bước sau."
+ },
+ {
+  "en": "Upkeep / Maintenance",
+  "vi": "Giai đoạn bảo trì",
+  "pos": "Noun",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Giai đoạn đầu/cuối vòng để thu hồi nhân công, trả phí duy trì, làm mới.",
+  "example_en": "During upkeep, pay 1 food for each worker.",
+  "example_vi": "Trong giai đoạn bảo trì, trả 1 lương thực cho mỗi nhân công."
+ },
+ {
+  "en": "Cleanup",
+  "vi": "Giai đoạn dọn dẹp",
+  "pos": "Noun",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Giai đoạn cuối vòng để dọn bài đã dùng và chuẩn bị cho vòng mới.",
+  "example_en": "Discard all remaining market cards during cleanup.",
+  "example_vi": "Bỏ toàn bộ bài chợ còn lại trong giai đoạn dọn dẹp."
+ },
+ {
+  "en": "Endgame",
+  "vi": "Kết thúc ván chơi",
+  "pos": "Noun",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Giai đoạn kích hoạt điều kiện kết thúc và tính điểm.",
+  "example_en": "When the deck runs out, the endgame is triggered.",
+  "example_vi": "Khi chồng bài hết, điều kiện kết thúc ván chơi được kích hoạt."
+ },
+ {
+  "en": "Final scoring",
+  "vi": "Tính điểm cuối ván",
+  "pos": "Noun",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Quá trình cộng toàn bộ điểm thưởng sau khi ván chơi kết thúc.",
+  "example_en": "Proceed to final scoring once the last round ends.",
+  "example_vi": "Tiến hành tính điểm cuối ván sau khi vòng cuối kết thúc."
+ },
+ {
+  "en": "Tiebreaker",
+  "vi": "Phân định thắng thua",
+  "pos": "Noun",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Quy tắc phụ dùng để tìm người thắng khi có từ 2 người bằng điểm nhau.",
+  "example_en": "In case of a tie, the player with the most gold wins the tiebreaker.",
+  "example_vi": "Nếu bằng điểm, người có nhiều vàng nhất thắng phân định thắng thua."
+ },
+ {
+  "en": "Victory Points (VP)",
+  "vi": "Điểm chiến thắng",
+  "pos": "Noun",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Đơn vị điểm số dùng để quyết định người thắng cuộc.",
+  "example_en": "The player with the most Victory Points wins.",
+  "example_vi": "Người chơi có nhiều Điểm chiến thắng nhất sẽ giành chiến thắng."
+ },
+ {
+  "en": "Turn order",
+  "vi": "Thứ tự lượt chơi",
+  "pos": "Noun",
+  "category": "Thiết lập & Cấu trúc ván chơi (Setup & Turn)",
+  "note": "Trình tự xác định người nào đi trước, người nào đi sau.",
+  "example_en": "Turn order is determined by the track on the left.",
+  "example_vi": "Thứ tự lượt chơi được xác định bởi thanh đo bên trái."
+ },
+ {
+  "en": "Draw",
+  "vi": "Rút (bài) / Hòa",
+  "pos": "Verb / Noun",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Động từ: Rút bài trên cùng. Danh từ cuối game: Kết quả hòa.",
+  "example_en": "Draw 2 cards from the top of the deck.",
+  "example_vi": "Rút 2 lá bài từ trên cùng của chồng bài."
+ },
+ {
+  "en": "Discard",
+  "vi": "Bỏ (bài)",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Đưa lá bài từ trên tay (hoặc từ chồng bài) vào chồng bài bỏ.",
+  "example_en": "Discard 1 card from your hand.",
+  "example_vi": "Bỏ 1 lá bài từ trên tay của bạn."
+ },
+ {
+  "en": "Shuffle",
+  "vi": "Xào bài / Trộn bài",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Trộn ngẫu nhiên một chồng bài.",
+  "example_en": "Shuffle the discard pile to form a new deck.",
+  "example_vi": "Xào chồng bài bỏ để tạo thành chồng bài mới."
+ },
+ {
+  "en": "Play (a card)",
+  "vi": "Đánh (bài) / Ra (bài)",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Đưa một lá bài từ trên tay xuống bàn để kích hoạt hiệu ứng.",
+  "example_en": "Play a card from your hand to gain its effect.",
+  "example_vi": "Đánh một lá bài từ trên tay để nhận hiệu ứng của nó."
+ },
+ {
+  "en": "Reveal",
+  "vi": "Lật mở",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Cho tất cả người chơi khác cùng xem một lá bài/mảnh ghép đang úp.",
+  "example_en": "Reveal the top 3 cards of the deck.",
+  "example_vi": "Lật mở 3 lá bài trên cùng của chồng bài."
+ },
+ {
+  "en": "Resolve",
+  "vi": "Giải quyết (hiệu ứng)",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Thực hiện toàn bộ các bước/hệ quả của một lá bài hoặc sự kiện.",
+  "example_en": "Resolve the event card before taking your action.",
+  "example_vi": "Giải quyết lá bài sự kiện trước khi thực hiện hành động."
+ },
+ {
+  "en": "Trigger",
+  "vi": "Kích hoạt",
+  "pos": "Verb / Noun",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Điều kiện làm phát sinh một hiệu ứng hoặc sự kiện nào đó.",
+  "example_en": "This ability triggers whenever you gain wood.",
+  "example_vi": "Kỹ năng này kích hoạt mỗi khi bạn nhận được gỗ."
+ },
+ {
+  "en": "Exhaust / Tap",
+  "vi": "Xoay ngang / Vắt kiệt",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Xoay ngang lá bài 90 độ để báo hiệu đã sử dụng trong lượt này.",
+  "example_en": "Exhaust this card to gain 1 energy.",
+  "example_vi": "Xoay ngang lá bài này để nhận 1 năng lượng."
+ },
+ {
+  "en": "Refresh / Ready / Untap",
+  "vi": "Hồi phục / Xoay dọc",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Xoay thẳng lá bài lại trạng thái ban đầu để sẵn sàng dùng tiếp.",
+  "example_en": "Ready all your exhausted cards at the start of your turn.",
+  "example_vi": "Hồi phục toàn bộ bài đã xoay ngang vào đầu lượt của bạn."
+ },
+ {
+  "en": "Gain",
+  "vi": "Nhận được",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Thu về tài nguyên, điểm số, hoặc hiệu ứng có lợi.",
+  "example_en": "Gain 2 coins and 1 Victory Point.",
+  "example_vi": "Nhận được 2 xu và 1 Điểm chiến thắng."
+ },
+ {
+  "en": "Spend / Pay",
+  "vi": "Chi / Trả",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Tiêu tốn tài nguyên hoặc tiền để thực hiện hành động/mua bài.",
+  "example_en": "Pay 3 stone to upgrade your building.",
+  "example_vi": "Trả 3 đá để nâng cấp công trình của bạn."
+ },
+ {
+  "en": "Roll",
+  "vi": "Đổ / Gieo (xúc xắc)",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Tung xúc xắc để lấy kết quả ngẫu nhiên.",
+  "example_en": "Roll 3 attack dice.",
+  "example_vi": "Đổ 3 viên xúc xắc tấn công."
+ },
+ {
+  "en": "Reroll",
+  "vi": "Đổ lại (xúc xắc)",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Tung lại một hoặc nhiều viên xúc xắc vừa đổ.",
+  "example_en": "You may reroll up to 2 dice.",
+  "example_vi": "Bạn có thể đổ lại tối đa 2 viên xúc xắc."
+ },
+ {
+  "en": "Pass",
+  "vi": "Bỏ lượt",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Không thực hiện thêm hành động nào trong lượt hoặc phần còn lại của vòng.",
+  "example_en": "If you cannot act, you must pass.",
+  "example_vi": "Nếu không thể hành động, bạn bắt buộc phải bỏ lượt."
+ },
+ {
+  "en": "Deploy / Place",
+  "vi": "Triển khai / Đặt",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Đưa nhân công hoặc quân lính từ khu dự trữ lên bàn chơi.",
+  "example_en": "Deploy 2 troops into an adjacent region.",
+  "example_vi": "Triển khai 2 quân lính vào một khu vực liền kề."
+ },
+ {
+  "en": "Move",
+  "vi": "Di chuyển",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Dịch chuyển quân cờ/nhân công từ ô này sang ô khác.",
+  "example_en": "Move your ship up to 3 spaces.",
+  "example_vi": "Di chuyển tàu của bạn tối đa 3 ô."
+ },
+ {
+  "en": "Attack / Engage",
+  "vi": "Tấn công / Giao chiến",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Thực hiện đòn đánh vào mục tiêu của đối thủ hoặc quái vật.",
+  "example_en": "Attack an enemy unit in your space.",
+  "example_vi": "Tấn công một đơn vị địch trong ô của bạn."
+ },
+ {
+  "en": "Defend / Block",
+  "vi": "Phòng thủ / Chặn đòn",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Ngăn chặn hoặc giảm thiểu sát thương từ đòn tấn công.",
+  "example_en": "Play a shield card to block 2 damage.",
+  "example_vi": "Đánh một lá khiên để chặn 2 sát thương."
+ },
+ {
+  "en": "Heal / Recover",
+  "vi": "Hồi máu / Hồi phục",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Loại bỏ thẻ sát thương hoặc tăng lại chỉ số máu/năng lượng.",
+  "example_en": "Heal 2 damage from your hero.",
+  "example_vi": "Hồi 2 máu cho anh hùng của bạn."
+ },
+ {
+  "en": "Trash / Remove from game",
+  "vi": "Hủy bài / Loại khỏi ván",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Loại bỏ vĩnh viễn lá bài khỏi bộ bài trong suốt phần còn lại của ván.",
+  "example_en": "Trash a starter card from your hand.",
+  "example_vi": "Hủy một lá bài khởi đầu trên tay bạn."
+ },
+ {
+  "en": "Search / Tutor",
+  "vi": "Tìm kiếm (trong chồng bài)",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Xem xuyên qua chồng bài để lấy một lá cụ thể (sau đó thường phải xào lại).",
+  "example_en": "Search your deck for a weapon card and add it to your hand.",
+  "example_vi": "Tìm kiếm 1 lá vũ khí trong chồng bài của bạn và đưa lên tay."
+ },
+ {
+  "en": "Claim",
+  "vi": "Chiếm lĩnh / Nhận thưởng",
+  "pos": "Verb",
+  "category": "Hành động cơ bản (Core Actions)",
+  "note": "Đánh dấu quyền sở hữu một ô, tuyến đường hoặc thẻ mục tiêu.",
+  "example_en": "Claim a route between two cities.",
+  "example_vi": "Chiếm lĩnh một tuyến đường giữa hai thành phố."
+ },
+ {
+  "en": "Worker placement",
+  "vi": "Đặt nhân công",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Cơ chế cử nhân công vào các ô hành động trên bàn để nhận lợi ích.",
+  "example_en": "This is a classic worker placement game.",
+  "example_vi": "Đây là một trò chơi đặt nhân công kinh điển."
+ },
+ {
+  "en": "Deck-building",
+  "vi": "Xây dựng bộ bài",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Cơ chế mua thêm bài mới và loại bỏ bài yếu ngay trong lúc chơi.",
+  "example_en": "Acquire stronger cards to improve your deck-building engine.",
+  "example_vi": "Mua các lá bài mạnh hơn để cải thiện cỗ máy xây dựng bộ bài."
+ },
+ {
+  "en": "Drafting",
+  "vi": "Chọn bài chuyền tay",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Chọn 1 lá từ bộ bài trên tay rồi chuyền phần còn lại cho người bên cạnh.",
+  "example_en": "During the drafting phase, pick 1 card and pass the rest.",
+  "example_vi": "Trong giai đoạn chọn bài chuyền tay, lấy 1 lá và chuyền phần còn lại."
+ },
+ {
+  "en": "Area control",
+  "vi": "Kiểm soát khu vực",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Cơ chế tranh giành quyền thống trị các vùng lãnh thổ trên bản đồ.",
+  "example_en": "Score points based on area control at the end of the era.",
+  "example_vi": "Tính điểm dựa trên kiểm soát khu vực vào cuối kỷ nguyên."
+ },
+ {
+  "en": "Area majority",
+  "vi": "Chiếm đa số khu vực",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Người có nhiều quân nhất trong một vùng sẽ nhận phần thưởng lớn nhất.",
+  "example_en": "The player with area majority gains 5 VP.",
+  "example_vi": "Người chơi chiếm đa số khu vực nhận được 5 Điểm chiến thắng."
+ },
+ {
+  "en": "Hand management",
+  "vi": "Quản lý bài trên tay",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Cơ chế tính toán thứ tự và thời điểm đánh bài sao cho tối ưu nhất.",
+  "example_en": "Effective hand management is key to winning.",
+  "example_vi": "Quản lý bài trên tay hiệu quả là chìa khóa để chiến thắng."
+ },
+ {
+  "en": "Push your luck",
+  "vi": "Thử vận may",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Cơ chế mạo hiểm tiếp tục hành động để nhận thưởng lớn hoặc mất trắng.",
+  "example_en": "You may push your luck and draw another card.",
+  "example_vi": "Bạn có thể thử vận may và rút thêm một lá bài nữa."
+ },
+ {
+  "en": "Set collection",
+  "vi": "Thu thập bộ",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Gom các lá bài/vật phẩm cùng loại hoặc đủ bộ để đổi điểm.",
+  "example_en": "Complete a set collection of 4 relics for bonus points.",
+  "example_vi": "Hoàn thành thu thập bộ 4 cổ vật để nhận điểm thưởng."
+ },
+ {
+  "en": "Trading / Negotiation",
+  "vi": "Giao dịch / Đàm phán",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Trao đổi tài nguyên hoặc thỏa thuận liên minh giữa các người chơi.",
+  "example_en": "Trading is allowed only on your turn.",
+  "example_vi": "Chỉ được phép giao dịch trong lượt của bạn."
+ },
+ {
+  "en": "Elimination",
+  "vi": "Loại khỏi cuộc chơi",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Trạng thái người chơi bị thua sớm và phải dừng chơi trước khi ván kết thúc.",
+  "example_en": "There is no player elimination in this game.",
+  "example_vi": "Không có cơ chế loại khỏi cuộc chơi trong trò này."
+ },
+ {
+  "en": "Co-op (Cooperative)",
+  "vi": "Phối hợp / Đồng đội",
+  "pos": "Adjective / Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Tất cả người chơi cùng chung một phe để chống lại hệ thống game.",
+  "example_en": "In a co-op game, all players win or lose together.",
+  "example_vi": "Trong game phối hợp, tất cả người chơi cùng thắng hoặc cùng thua."
+ },
+ {
+  "en": "Engine building",
+  "vi": "Xây dựng chuỗi tổ hợp",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Xây dựng hệ thống thẻ bài/công trình tạo ra chuỗi tài nguyên ngày càng lớn.",
+  "example_en": "Focus on engine building during the early rounds.",
+  "example_vi": "Tập trung xây dựng chuỗi tổ hợp trong những vòng đầu."
+ },
+ {
+  "en": "Tile placement",
+  "vi": "Đặt mảnh ghép",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Cơ chế lấy và ghép các mảnh bản đồ sao cho khớp cạnh hoặc tạo địa hình.",
+  "example_en": "Score points immediately upon tile placement.",
+  "example_vi": "Tính điểm ngay lập tức khi đặt mảnh ghép."
+ },
+ {
+  "en": "Auction / Bidding",
+  "vi": "Đấu giá",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Người chơi ra giá bằng tiền hoặc tài nguyên để giành quyền mua vật phẩm.",
+  "example_en": "Resolve the auction in clockwise order.",
+  "example_vi": "Giải quyết phiên đấu giá theo chiều kim đồng hồ."
+ },
+ {
+  "en": "Action points (AP)",
+  "vi": "Điểm hành động",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Mỗi lượt người chơi có một quỹ điểm cố định để phân bổ cho các hành động.",
+  "example_en": "You have 4 Action Points to spend each turn.",
+  "example_vi": "Bạn có 4 Điểm hành động để sử dụng mỗi lượt."
+ },
+ {
+  "en": "Trick-taking",
+  "vi": "Ăn bài theo vòng",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Cơ chế mỗi người đánh ra 1 lá bài, người có lá lớn nhất ăn cả vòng đó.",
+  "example_en": "Follow suit if possible in each trick-taking round.",
+  "example_vi": "Đánh theo chất nếu có thể trong mỗi vòng ăn bài."
+ },
+ {
+  "en": "Hidden role / Traitor",
+  "vi": "Vai trò ẩn / Kẻ phản bội",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Người chơi được chia phe bí mật và phải suy luận xem ai là đồng đội/kẻ thù.",
+  "example_en": "Keep your hidden role card secret until revealed.",
+  "example_vi": "Giữ bí mật thẻ vai trò ẩn của bạn cho đến khi được lật mở."
+ },
+ {
+  "en": "Resource management",
+  "vi": "Quản lý tài nguyên",
+  "pos": "Noun",
+  "category": "Cơ chế chơi (Game Mechanics)",
+  "note": "Cơ chế thu thập, chuyển hóa và tối ưu hóa các loại tài nguyên khan hiếm.",
+  "example_en": "Careful resource management prevents shortages later.",
+  "example_vi": "Quản lý tài nguyên cẩn thận giúp tránh thiếu hụt về sau."
+ },
+ {
+  "en": "Face-up / Face-down",
+  "vi": "Ngửa / Úp",
+  "pos": "Adjective / Adverb",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Trạng thái của lá bài hoặc mảnh ghép đặt trên bàn.",
+  "example_en": "Deal 2 cards face-down to each player.",
+  "example_vi": "Chia úp 2 lá bài cho mỗi người chơi."
+ },
+ {
+  "en": "Supply",
+  "vi": "Kho chung",
+  "pos": "Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Nguồn dự trữ tài nguyên, tiền bạc bên ngoài bàn chơi để mọi người lấy.",
+  "example_en": "Return spent tokens to the general supply.",
+  "example_vi": "Trả các thẻ đánh dấu đã chi về kho chung."
+ },
+ {
+  "en": "Pool",
+  "vi": "Bể chung / Khu dự trữ",
+  "pos": "Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Tập hợp các tài nguyên, nhân công hoặc xúc xắc đang chờ sử dụng.",
+  "example_en": "Draft 1 die from the shared dice pool.",
+  "example_vi": "Chọn 1 viên xúc xắc từ bể xúc xắc chung."
+ },
+ {
+  "en": "Adjacent",
+  "vi": "Liền kề",
+  "pos": "Adjective",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Các ô hoặc khu vực nằm ngay sát cạnh nhau (thường chung cạnh, không tính góc).",
+  "example_en": "You may attack an enemy in an adjacent space.",
+  "example_vi": "Bạn có thể tấn công kẻ địch ở ô liền kề."
+ },
+ {
+  "en": "Line of sight (LoS)",
+  "vi": "Tầm nhìn",
+  "pos": "Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Đường thẳng không bị vật cản che khuất giữa hai mục tiêu.",
+  "example_en": "The target must be within your line of sight.",
+  "example_vi": "Mục tiêu phải nằm trong tầm nhìn của bạn."
+ },
+ {
+  "en": "Cost",
+  "vi": "Chi phí",
+  "pos": "Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Lượng tài nguyên hoặc điều kiện phải trả để thực hiện hành động/mua bài.",
+  "example_en": "Pay the card's cost shown in the top-left corner.",
+  "example_vi": "Trả chi phí của lá bài hiển thị ở góc trên bên trái."
+ },
+ {
+  "en": "Prerequisite / Requirement",
+  "vi": "Điều kiện tiên quyết",
+  "pos": "Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Yêu cầu bắt buộc phải đạt được trước khi thực hiện một hành động.",
+  "example_en": "Meet all prerequisites before building a wonder.",
+  "example_vi": "Đáp ứng mọi điều kiện tiên quyết trước khi xây kỳ quan."
+ },
+ {
+  "en": "Limit / Cap",
+  "vi": "Giới hạn",
+  "pos": "Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Mức tối đa được phép giữ (VD: Hand limit = Giới hạn bài trên tay).",
+  "example_en": "Check your hand limit at the end of your turn.",
+  "example_vi": "Kiểm tra giới hạn bài trên tay vào cuối lượt của bạn."
+ },
+ {
+  "en": "Immune",
+  "vi": "Miễn nhiễm",
+  "pos": "Adjective",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Không chịu tác động bởi một loại hiệu ứng hoặc sát thương nhất định.",
+  "example_en": "Boss monsters are immune to poison damage.",
+  "example_vi": "Quái vật trùm miễn nhiễm với sát thương độc."
+ },
+ {
+  "en": "Override",
+  "vi": "Ghi đè",
+  "pos": "Verb",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Quy tắc đặc biệt của lá bài có quyền thay thế và ưu tiên cao hơn luật gốc.",
+  "example_en": "Card text always overrides the standard rules.",
+  "example_vi": "Nội dung trên thẻ bài luôn ghi đè luật tiêu chuẩn."
+ },
+ {
+  "en": "Passive (ability)",
+  "vi": "Kỹ năng bị động",
+  "pos": "Adjective / Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Hiệu ứng tự động có tác dụng liên tục mà không cần tốn hành động kích hoạt.",
+  "example_en": "This hero has a passive ability that grants +1 defense.",
+  "example_vi": "Anh hùng này có kỹ năng bị động cộng 1 phòng thủ."
+ },
+ {
+  "en": "Active (ability)",
+  "vi": "Kỹ năng chủ động",
+  "pos": "Adjective / Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Hiệu ứng đòi hỏi người chơi phải tiêu tốn hành động hoặc xoay ngang thẻ để dùng.",
+  "example_en": "Use your active ability once per round.",
+  "example_vi": "Sử dụng kỹ năng chủ động của bạn mỗi vòng một lần."
+ },
+ {
+  "en": "Instant / Immediate",
+  "vi": "Ngay lập tức",
+  "pos": "Adjective",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Hiệu ứng xảy ra ngay tại thời điểm nhận được, không thể để dành.",
+  "example_en": "Gain 3 Victory Points immediately.",
+  "example_vi": "Nhận ngay lập tức 3 Điểm chiến thắng."
+ },
+ {
+  "en": "Permanent",
+  "vi": "Vĩnh viễn",
+  "pos": "Adjective",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Hiệu ứng hoặc nâng cấp tồn tại cho đến hết ván chơi.",
+  "example_en": "Gain a permanent +1 discount on all buildings.",
+  "example_vi": "Nhận giảm giá vĩnh viễn 1 tài nguyên cho mọi công trình."
+ },
+ {
+  "en": "Temporary",
+  "vi": "Tạm thời",
+  "pos": "Adjective",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Hiệu ứng chỉ có tác dụng trong một lượt hoặc một giao tranh nhất định.",
+  "example_en": "Gain a temporary +2 attack bonus for this combat.",
+  "example_vi": "Nhận cộng 2 tấn công tạm thời cho trận giao tranh này."
+ },
+ {
+  "en": "Mandatory",
+  "vi": "Bắt buộc",
+  "pos": "Adjective",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Hành động hoặc hiệu ứng người chơi phải thực hiện nếu đủ điều kiện.",
+  "example_en": "Drawing a crisis card is mandatory.",
+  "example_vi": "Việc rút một lá bài khủng hoảng là bắt buộc."
+ },
+ {
+  "en": "Optional",
+  "vi": "Tùy chọn / Không bắt buộc",
+  "pos": "Adjective",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Hành động người chơi có quyền chọn thực hiện hoặc bỏ qua (thường đi kèm từ 'may').",
+  "example_en": "The second effect on this card is optional.",
+  "example_vi": "Hiệu ứng thứ hai trên lá bài này là tùy chọn."
+ },
+ {
+  "en": "Penalty",
+  "vi": "Hình phạt / Điểm trừ",
+  "pos": "Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Hậu quả bất lợi hoặc điểm bị trừ khi không đáp ứng được yêu cầu.",
+  "example_en": "Suffer a -2 VP penalty for each unpaid loan.",
+  "example_vi": "Chịu hình phạt trừ 2 Điểm chiến thắng cho mỗi khoản nợ chưa trả."
+ },
+ {
+  "en": "Bonus",
+  "vi": "Phần thưởng / Điểm cộng",
+  "pos": "Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Lợi ích nhận thêm khi hoàn thành mục tiêu hoặc kích hoạt tổ hợp.",
+  "example_en": "Gain a +3 coin bonus for connecting two cities.",
+  "example_vi": "Nhận phần thưởng cộng 3 xu khi nối được hai thành phố."
+ },
+ {
+  "en": "Neutral",
+  "vi": "Trung lập",
+  "pos": "Adjective",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Quân cờ, nhân công hoặc khu vực không thuộc quyền sở hữu của bất kỳ người chơi nào.",
+  "example_en": "Place a neutral worker on the market space.",
+  "example_vi": "Đặt một nhân công trung lập vào ô chợ."
+ },
+ {
+  "en": "Occupied",
+  "vi": "Đã có quân / Bị chiếm",
+  "pos": "Adjective",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Ô bàn chơi đang có nhân công hoặc quân cờ đứng, thường chặn người khác đặt vào.",
+  "example_en": "You cannot place a worker on an occupied space.",
+  "example_vi": "Bạn không thể đặt nhân công vào một ô đã có quân."
+ },
+ {
+  "en": "Unoccupied / Empty",
+  "vi": "Trống / Chưa có quân",
+  "pos": "Adjective",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Ô bàn chơi hiện chưa có bất kỳ nhân công hay công trình nào.",
+  "example_en": "Move your scout to an unoccupied tile.",
+  "example_vi": "Di chuyển trinh sát của bạn tới một mảnh ghép trống."
+ },
+ {
+  "en": "Range",
+  "vi": "Tầm đánh / Phạm vi",
+  "pos": "Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Khoảng cách tối đa tính bằng số ô mà một kỹ năng hoặc đòn tấn công vươn tới.",
+  "example_en": "This bow has a range of 3 spaces.",
+  "example_vi": "Cây cung này có tầm đánh là 3 ô."
+ },
+ {
+  "en": "Damage / Wound",
+  "vi": "Sát thương / Vết thương",
+  "pos": "Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Mức độ tổn hại gây ra cho nhân vật hoặc công trình.",
+  "example_en": "Deal 3 damage to target monster.",
+  "example_vi": "Gây 3 sát thương lên quái vật mục tiêu."
+ },
+ {
+  "en": "Hit Points (HP) / Health",
+  "vi": "Máu / Sinh lực",
+  "pos": "Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Tổng lượng sát thương tối đa một đơn vị có thể chịu trước khi bị hạ gục.",
+  "example_en": "When a monster's HP reaches 0, it is defeated.",
+  "example_vi": "Khi máu của quái vật về 0, nó bị hạ gục."
+ },
+ {
+  "en": "Modifier",
+  "vi": "Hệ số điều chỉnh",
+  "pos": "Noun",
+  "category": "Quy tắc, Trạng thái & Ngoại lệ (Rules & States)",
+  "note": "Giá trị cộng thêm hoặc trừ đi làm thay đổi kết quả đổ xúc xắc hoặc chỉ số.",
+  "example_en": "Apply a +1 modifier to your die roll.",
+  "example_vi": "Áp dụng hệ số điều chỉnh +1 cho lần đổ xúc xắc của bạn."
+ }
+]

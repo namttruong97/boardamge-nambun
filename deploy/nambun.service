@@ -1,0 +1,25 @@
+# systemd unit — copy to /etc/systemd/system/nambun.service, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now nambun
+# Assumes the project lives in /opt/nambun and runs as a dedicated, non-root user "nambun".
+[Unit]
+Description=Boardgame Nam Bun web app
+After=network.target
+
+[Service]
+User=nambun
+Group=nambun
+WorkingDirectory=/opt/nambun
+EnvironmentFile=/opt/nambun/.env
+# Listen on localhost only; Nginx is the only thing exposed to the internet.
+ExecStart=/opt/nambun/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 4176 --workers 1
+Restart=on-failure
+RestartSec=3
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

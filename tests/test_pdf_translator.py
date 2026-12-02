@@ -107,7 +107,7 @@ def test_web_ui_and_api_validation(tmp_path: Path) -> None:
 
     home_resp = client.get("/")
     assert home_resp.status_code == 200
-    assert "Dịch PDF Tiếng Anh" in home_resp.text
+    assert "Boardgame Nam Bún" in home_resp.text or "Dịch PDF Tiếng Anh" in home_resp.text
 
     bad_resp = client.post(
         "/api/translate",
