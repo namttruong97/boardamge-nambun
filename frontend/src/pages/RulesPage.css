@@ -212,3 +212,14 @@ select.rules-input { appearance: none; -webkit-appearance: none; padding-right: 
 .rules-page[data-theme='night'] .rules-dropzone[data-drag='true'] { background: var(--night-hi); }
 .rules-page[data-theme='night'] .rules-skeleton { background: #222a58; animation-name: rules-pulse-night; }
 @keyframes rules-pulse-night { 50% { background: #2a3266; } }
+
+/* Touch viewer: page images in a natively scrollable box (iframes cannot scroll PDFs on phones) */
+.rules-viewer { display: flex; flex-direction: column; flex: 1; min-height: 0; background: #e7e4d3; }
+.rules-viewer__tools { display: flex; align-items: center; gap: .6rem; padding: .5rem .75rem; background: var(--paper); border-bottom: 1px solid var(--ink); }
+.rules-viewer__scroll {
+  flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y pinch-zoom; overscroll-behavior: contain;
+}
+.rules-viewer__scroll img { display: block; max-width: none; height: auto; margin: 0 0 6px; background: #fff; }
+.rules-frame .rules-viewer { height: 70vh; }
+.rules-modal__dialog { min-height: 0; }

@@ -8,12 +8,13 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from database import BASE_DIR, get_connection, normalize_text, utc_now_iso
 from routers.inventory import require_admin
 from translator.cover import extract_cover
+from translator.pdf_pages import render_page_jpeg
 
 COVERS_DIR = BASE_DIR / "covers"
 
@@ -138,6 +139,20 @@ def _get_rule_output_path(rule_id: int) -> tuple[sqlite3.Row, Path]:
 def preview_rule(rule_id: int) -> FileResponse:
     _, output_path = _get_rule_output_path(rule_id)
     return FileResponse(path=str(output_path), media_type="application/pdf")
+
+
+@router.get("/rules/{rule_id}/page/{page_number}")
+def rule_page_image(rule_id: int, page_number: int, w: int = Query(default=1400)) -> Response:
+    """One translated page as a JPEG, for phones where iframes cannot scroll PDFs."""
+    _, output_path = _get_rule_output_path(rule_id)
+    data = render_page_jpeg(output_path, page_number, w)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Không có trang này.")
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 @router.get("/rules/{rule_id}/cover")

@@ -41,6 +41,79 @@ interface JobStatusResponse {
   original_url?: string | null;
 }
 
+/** True on phones/tablets, where an <iframe> cannot scroll a PDF (iOS Safari / Android WebView). */
+function useIsTouchViewer(): boolean {
+  const query = '(max-width: 820px), (pointer: coarse)';
+  const [matches, setMatches] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(query).matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(query);
+    const onChange = () => setMatches(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return matches;
+}
+
+function pageImageUrl(previewUrl: string, page: number): string {
+  return `${previewUrl.replace(/\/preview$/, '')}/page/${page}`;
+}
+
+/** Scrollable page-image viewer (with zoom) used instead of an iframe on touch devices. */
+function PdfPagesViewer({
+  previewUrl,
+  pageCount,
+  title,
+}: {
+  previewUrl: string;
+  pageCount: number;
+  title: string;
+}) {
+  const [zoom, setZoom] = useState(1);
+  const pages = Array.from({ length: Math.max(pageCount, 1) }, (_, i) => i + 1);
+  return (
+    <div className="rules-viewer" role="document" aria-label={title}>
+      <div className="rules-viewer__tools">
+        <button
+          type="button"
+          className="rules-btn rules-btn--small"
+          onClick={() => setZoom((z) => Math.max(1, z - 0.5))}
+          disabled={zoom <= 1}
+          aria-label="Thu nhỏ"
+        >
+          −
+        </button>
+        <span className="rules-hint">{Math.round(zoom * 100)}%</span>
+        <button
+          type="button"
+          className="rules-btn rules-btn--small"
+          onClick={() => setZoom((z) => Math.min(3, z + 0.5))}
+          disabled={zoom >= 3}
+          aria-label="Phóng to"
+        >
+          +
+        </button>
+        <span className="rules-hint">Vuốt để cuộn · kéo ngang khi phóng to</span>
+      </div>
+      <div className="rules-viewer__scroll">
+        {pages.map((n) => (
+          <img
+            key={n}
+            src={pageImageUrl(previewUrl, n)}
+            alt={`${title} — trang ${n}`}
+            loading={n <= 2 ? 'eager' : 'lazy'}
+            style={{ width: `${zoom * 100}%` }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const MAX_FILE_SIZE_BYTES = 30 * 1024 * 1024; // 30 MB — must match app.py
 const ADMIN_TOKEN_STORAGE_KEY = 'nambun_admin_token'; // set by AdminPage; admins skip the daily upload limit
 const POLL_INTERVAL_MS = 1200;
@@ -104,6 +177,7 @@ export default function RulesPage({ night = false }: { night?: boolean } = {}) {
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [previewRule, setPreviewRule] = useState<TranslatedRule | null>(null);
+  const isTouchViewer = useIsTouchViewer();
 
   // --- Upload & Translate state ---
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -721,11 +795,19 @@ export default function RulesPage({ night = false }: { night?: boolean } = {}) {
 
                 {/* Translated PDF preview */}
                 <div className="rules-frame">
-                  <iframe
-                    src={resultPreviewUrl}
-                    title="Xem trước PDF bản dịch tiếng Việt"
-                    className=""
-                  />
+                  {isTouchViewer ? (
+                    <PdfPagesViewer
+                      previewUrl={resultPreviewUrl}
+                      pageCount={cachedRule?.page_count ?? jobStatus?.total_pages ?? 1}
+                      title="Bản dịch tiếng Việt"
+                    />
+                  ) : (
+                    <iframe
+                      src={resultPreviewUrl}
+                      title="Xem trước PDF bản dịch tiếng Việt"
+                      className=""
+                    />
+                  )}
                 </div>
               </div>
             )}
@@ -774,11 +856,19 @@ export default function RulesPage({ night = false }: { night?: boolean } = {}) {
                 </button>
               </div>
             </div>
-            <iframe
-              src={previewRule.preview_url}
-              title={`Xem trước ${previewRule.game_name}`}
-              className=""
-            />
+            {isTouchViewer ? (
+              <PdfPagesViewer
+                previewUrl={previewRule.preview_url}
+                pageCount={previewRule.page_count}
+                title={previewRule.game_name}
+              />
+            ) : (
+              <iframe
+                src={previewRule.preview_url}
+                title={`Xem trước ${previewRule.game_name}`}
+                className=""
+              />
+            )}
           </div>
         </div>
       )}

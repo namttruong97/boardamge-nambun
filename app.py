@@ -20,13 +20,14 @@ except ImportError:  # python-dotenv not installed: rely on real environment var
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from database import get_connection, init_db, normalize_text, utc_now_iso
 from routers import bgg, inventory, rules
 from routers.inventory import client_ip, is_admin_authorization
 from routers.rules import ensure_cover, rule_row_to_dict
+from translator.pdf_pages import render_page_jpeg
 from translator.pdf_processor import translate_pdf
 from translator.providers import TranslationError, create_provider
 
@@ -463,6 +464,17 @@ async def preview_translated_pdf(job_id: str) -> FileResponse:
         path=str(job.output_path),
         media_type="application/pdf",
     )
+
+
+@app.get("/api/preview/{job_id}/page/{page_number}")
+async def preview_translated_page(job_id: str, page_number: int, w: int = 1400) -> Response:
+    job = JOBS.get(job_id)
+    if not job or not job.output_path.exists():
+        raise HTTPException(status_code=404, detail="File kết quả chưa sẵn sàng.")
+    data = render_page_jpeg(job.output_path, page_number, w)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Không có trang này.")
+    return Response(content=data, media_type="image/jpeg")
 
 
 @app.get("/api/original/{job_id}")
