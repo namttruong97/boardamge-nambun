@@ -65,6 +65,55 @@ type PriceFilter = 'all' | 'under_500k' | '500k_1m' | 'over_1m';
 type SortOption = 'newest' | 'price_asc' | 'price_desc' | 'bgg_desc' | 'name';
 
 const STORAGE_KEY = 'nambun_selected_games';
+const HOME_STATE_KEY = 'nambun_home_page_state';
+
+interface HomePageState {
+  search: string;
+  conditionFilter: ConditionFilter;
+  categoryFilter: CategoryFilter;
+  playerFilter: PlayerFilter;
+  priceFilter: PriceFilter;
+  availability: AvailabilityFilter;
+  sortBy: SortOption;
+  rowsShown: number;
+  scrollY: number;
+}
+
+const DEFAULT_HOME_STATE: HomePageState = {
+  search: '',
+  conditionFilter: 'all',
+  categoryFilter: 'all',
+  playerFilter: 'all',
+  priceFilter: 'all',
+  availability: 'all',
+  sortBy: 'newest',
+  rowsShown: 4,
+  scrollY: 0,
+};
+
+function loadHomePageState(): HomePageState {
+  try {
+    const raw = window.sessionStorage.getItem(HOME_STATE_KEY);
+    if (!raw) return DEFAULT_HOME_STATE;
+    const parsed = JSON.parse(raw) as Partial<HomePageState>;
+    return {
+      ...DEFAULT_HOME_STATE,
+      ...parsed,
+      rowsShown: typeof parsed.rowsShown === 'number' && parsed.rowsShown >= 4 ? parsed.rowsShown : 4,
+      scrollY: typeof parsed.scrollY === 'number' && parsed.scrollY >= 0 ? parsed.scrollY : 0,
+    };
+  } catch {
+    return DEFAULT_HOME_STATE;
+  }
+}
+
+function saveHomePageState(state: HomePageState): void {
+  try {
+    window.sessionStorage.setItem(HOME_STATE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota or privacy mode errors
+  }
+}
 const DEFAULT_SHOP_NAME = 'Boardgame Nam Bún';
 const HERO_GREETING =
   'Chào lữ khách! Kệ gỗ nhỏ này đầy những hộp board game thú vị đang chờ bạn khám phá. Chọn hành trang, rủ bạn bè và lên đường phiêu lưu nào!';
@@ -242,7 +291,7 @@ function GameImageInner({ src, alt, className = '' }: GameImageProps) {
   return <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} className={`object-cover ${className}`} />;
 }
 
-const PIXEL_COVER_SIZE = 64;
+const PIXEL_COVER_SIZE = 128;
 
 /** Draws a cover into a tiny canvas (center-cropped square) that is scaled up crisp — the pixel-art look. */
 function PixelCover({ src, alt }: { src: string | null | undefined; alt: string }) {
@@ -358,14 +407,16 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const initialHomeState = useMemo(() => loadHomePageState(), []);
+
   // Filters & sorting
-  const [search, setSearch] = useState('');
-  const [conditionFilter, setConditionFilter] = useState<ConditionFilter>('all');
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
-  const [playerFilter, setPlayerFilter] = useState<PlayerFilter>('all');
-  const [priceFilter, setPriceFilter] = useState<PriceFilter>('all');
-  const [availability, setAvailability] = useState<AvailabilityFilter>('all');
-  const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [search, setSearch] = useState(initialHomeState.search);
+  const [conditionFilter, setConditionFilter] = useState<ConditionFilter>(initialHomeState.conditionFilter);
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(initialHomeState.categoryFilter);
+  const [playerFilter, setPlayerFilter] = useState<PlayerFilter>(initialHomeState.playerFilter);
+  const [priceFilter, setPriceFilter] = useState<PriceFilter>(initialHomeState.priceFilter);
+  const [availability, setAvailability] = useState<AvailabilityFilter>(initialHomeState.availability);
+  const [sortBy, setSortBy] = useState<SortOption>(initialHomeState.sortBy);
   const [filtersOpen, setFiltersOpen] = useState(false); // mobile only: filter rows are collapsed behind a toggle
   const [colsPerRow, setColsPerRow] = useState<number>(() => {
     if (typeof window === 'undefined') return 4;
@@ -373,7 +424,12 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
     if (window.innerWidth >= 768) return 3;
     return 2;
   });
-  const [rowsShown, setRowsShown] = useState<number>(4);
+  const [rowsShown, setRowsShown] = useState<number>(initialHomeState.rowsShown);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const filtersMountedRef = useRef(false);
+  const restoredScrollRef = useRef(false);
+  const scrollYRef = useRef(initialHomeState.scrollY);
+  const latestStateRef = useRef<HomePageState>(initialHomeState);
 
   useEffect(() => {
     const onResize = () => {
@@ -385,8 +441,58 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
   }, []);
 
   useEffect(() => {
+    if (!filtersMountedRef.current) {
+      filtersMountedRef.current = true;
+      return;
+    }
     setRowsShown(4);
   }, [search, conditionFilter, categoryFilter, playerFilter, priceFilter, availability, sortBy]);
+
+  useEffect(() => {
+    const nextState: HomePageState = {
+      search,
+      conditionFilter,
+      categoryFilter,
+      playerFilter,
+      priceFilter,
+      availability,
+      sortBy,
+      rowsShown,
+      scrollY: scrollYRef.current,
+    };
+    latestStateRef.current = nextState;
+    saveHomePageState(nextState);
+  }, [search, conditionFilter, categoryFilter, playerFilter, priceFilter, availability, sortBy, rowsShown]);
+
+  useEffect(() => {
+    let timer: number | undefined;
+    const persistScroll = () => {
+      scrollYRef.current = window.scrollY;
+      latestStateRef.current = { ...latestStateRef.current, scrollY: window.scrollY };
+      saveHomePageState(latestStateRef.current);
+    };
+    const onScroll = () => {
+      scrollYRef.current = window.scrollY;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(persistScroll, 150);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('scroll', onScroll);
+      persistScroll();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (loading || restoredScrollRef.current) return;
+    restoredScrollRef.current = true;
+    if (initialHomeState.scrollY > 0) {
+      window.requestAnimationFrame(() => {
+        window.scrollTo(0, initialHomeState.scrollY);
+      });
+    }
+  }, [loading, initialHomeState.scrollY]);
 
   // Detail modal, inventory drawer, toast, animation
   const [detailGame, setDetailGame] = useState<Game | null>(null);
@@ -483,7 +589,15 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
       if (priceFilter === 'under_500k' && game.price >= 500_000) return false;
       if (priceFilter === '500k_1m' && (game.price < 500_000 || game.price > 1_000_000)) return false;
       if (priceFilter === 'over_1m' && game.price <= 1_000_000) return false;
-      if (q && !normalizeSearch([game.name, game.category, game.description].join(' ')).includes(q)) return false;
+      if (q) {
+        const normName = normalizeSearch(game.name);
+        if (q.length <= 2) {
+          const words = normName.split(/[^a-z0-9]+/).filter(Boolean);
+          if (!words.some((w) => w === q || w.startsWith(q))) return false;
+        } else if (!normName.includes(q)) {
+          return false;
+        }
+      }
       return true;
     });
 
@@ -513,6 +627,21 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
     [filteredGames, rowsShown, colsPerRow],
   );
   const remainingCount = Math.max(0, filteredGames.length - visibleGames.length);
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || remainingCount <= 0 || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setRowsShown((r) => r + 4);
+        }
+      },
+      { rootMargin: '250px 0px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [remainingCount, rowsShown]);
 
   // Showcase cabinet: games picked in Admin (in their order); placeholder covers until something is picked
   const showcaseGames = useMemo(() => {
@@ -706,7 +835,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
                 <span className="h-5 w-1 bg-[#2A1A0E]" />
                 <span className="h-5 w-1 bg-[#2A1A0E]" />
               </div>
-              <div className="nb-wood-sign px-5 py-2 font-vt text-[26px] leading-none text-[#FFE3A8]">★ Góc trưng bày hôm nay ★</div>
+              <div className="nb-wood-sign px-5 py-2 font-vt text-[26px] leading-none text-[#FFE3A8]">★ Những game hot mới về ★</div>
             </div>
             <span className="nb-blink pointer-events-none absolute -left-2 top-16 font-pixel text-sm text-nb-gold">✦</span>
             <span className="nb-blink pointer-events-none absolute -right-1 top-28 font-pixel text-xs text-white [animation-delay:.5s]">
@@ -1016,7 +1145,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
                 })}
                 </div>
                 {remainingCount > 0 && (
-                  <div className="mt-10 flex justify-center">
+                  <div ref={loadMoreRef} className="mt-10 flex justify-center">
                     <button
                       type="button"
                       onClick={() => setRowsShown((r) => r + 4)}

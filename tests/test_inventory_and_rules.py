@@ -474,6 +474,7 @@ def test_bgg_search_and_thing_autofill(isolated_env, monkeypatch: pytest.MonkeyP
         return sample_thing_xml
 
     monkeypatch.setattr(bgg_module, "_fetch_bgg_xml", fake_fetch)
+    monkeypatch.setattr(bgg_module, "_translate_description_to_vi", lambda text: text)
 
     search_resp = client.get("/api/admin/bgg/search?q=Catan", headers=headers)
     assert search_resp.status_code == 200

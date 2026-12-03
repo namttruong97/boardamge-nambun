@@ -6,6 +6,19 @@ import RulesPage from './pages/RulesPage';
 
 type RoutePath = NavPath;
 
+const HOME_STATE_KEY = 'nambun_home_page_state';
+const navEntry =
+  typeof performance !== 'undefined'
+    ? (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)
+    : undefined;
+if (navEntry?.type === 'reload') {
+  try {
+    window.sessionStorage.removeItem(HOME_STATE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function resolveRoute(pathname: string): RoutePath {
   if (pathname.startsWith('/rules')) return '/rules';
   if (pathname.startsWith('/admin')) return '/admin';
@@ -28,7 +41,9 @@ export default function App() {
     if (nextUrl === currentUrl && target === route) return;
     window.history.pushState({}, '', nextUrl);
     setRoute(target);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (target !== '/') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   // The home page renders the shared pixel chrome itself (it adds the inventory bag to the header).

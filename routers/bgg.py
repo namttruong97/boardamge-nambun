@@ -251,6 +251,68 @@ def search_bgg_games(q: str = Query(..., min_length=1)) -> dict:
     return {"items": items}
 
 
+def _split_text_chunks(text: str, max_len: int = 450) -> list[str]:
+    if len(text) <= max_len:
+        return [text]
+    chunks: list[str] = []
+    current = ""
+    for part in re.split(r"(?<=[.!?\n])\s+", text):
+        if not part:
+            continue
+        if len(current) + len(part) + 1 <= max_len:
+            current = f"{current} {part}".strip() if current else part
+        else:
+            if current:
+                chunks.append(current)
+            if len(part) <= max_len:
+                current = part
+            else:
+                for i in range(0, len(part), max_len):
+                    chunks.append(part[i : i + max_len])
+                current = ""
+    if current:
+        chunks.append(current)
+    return chunks or [text[:max_len]]
+
+
+def _translate_description_to_vi(text: str) -> str:
+    """Translate an English BGG description to Vietnamese, falling back to the original on error."""
+    if not text:
+        return ""
+    try:
+        resp = httpx.get(
+            "https://translate.googleapis.com/translate_a/single",
+            params={"client": "gtx", "sl": "en", "tl": "vi", "dt": "t", "q": text},
+            timeout=6.0,
+        )
+        if resp.status_code == 200:
+            parts = resp.json()[0]
+            translated = "".join(p[0] for p in parts if p and p[0]).strip()
+            if translated:
+                return translated
+    except Exception:
+        pass
+
+    # Fallback for datacenter IPs where Google Translate returns 429
+    try:
+        translated_chunks: list[str] = []
+        with httpx.Client(timeout=8.0) as client:
+            for chunk in _split_text_chunks(text, max_len=450):
+                resp = client.get(
+                    "https://api.mymemory.translated.net/get",
+                    params={"q": chunk, "langpair": "en|vi"},
+                )
+                resp.raise_for_status()
+                t = (resp.json().get("responseData") or {}).get("translatedText") or ""
+                if not t.strip() or "QUERY LENGTH LIMIT EXCEEDED" in t.upper():
+                    return text
+                translated_chunks.append(t.strip())
+        joined = " ".join(translated_chunks).strip()
+        return joined or text
+    except Exception:
+        return text
+
+
 @router.get("/thing/{bgg_id}")
 def get_bgg_game_detail(bgg_id: int) -> dict:
     token = _get_bgg_token()
@@ -259,4 +321,7 @@ def get_bgg_game_detail(bgg_id: int) -> dict:
         {"id": str(bgg_id), "stats": "1"},
         token,
     )
-    return parse_bgg_thing_xml(xml_text)
+    detail = parse_bgg_thing_xml(xml_text)
+    if detail.get("description"):
+        detail["description"] = _translate_description_to_vi(detail["description"])
+    return detail

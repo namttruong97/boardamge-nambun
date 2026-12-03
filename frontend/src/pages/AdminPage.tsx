@@ -507,7 +507,7 @@ export default function AdminPage() {
     const trimmed = passcodeInput.trim();
     const captchaTrimmed = captchaInput.trim();
     if (!trimmed) {
-      setAuthError('Vui lòng nhập mật khẩu quản trị.');
+      setAuthError('Vui lòng nhập mật khẩu.');
       return;
     }
     if (!captchaTrimmed) {
@@ -538,7 +538,7 @@ export default function AdminPage() {
         }),
       });
       if (!res.ok || !res.token) {
-        setAuthError('Mật khẩu quản trị không chính xác.');
+        setAuthError('Mật khẩu không chính xác.');
         setCaptchaInput('');
         await loadChallenge();
         return;
@@ -560,14 +560,27 @@ export default function AdminPage() {
   // --- Tab 1 Handlers: Games & Inventory ---
 
   const filteredGames = useMemo(() => {
-    const q = inventorySearch.trim().toLowerCase();
+    const normalize = (s: string) =>
+      s.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/đ/g, 'd');
+    const q = normalize(inventorySearch);
     if (!q) return games;
-    return games.filter(
-      (g) =>
-        g.name.toLowerCase().includes(q) ||
-        (g.category || '').toLowerCase().includes(q) ||
-        (g.slug || '').toLowerCase().includes(q)
-    );
+
+    const words = (s: string) => normalize(s).split(/[^a-z0-9]+/).filter(Boolean);
+    const matches = games.filter((g) => {
+      const name = normalize(g.name);
+      if (q.length <= 2) {
+        return words(g.name).some((w) => w === q || w.startsWith(q));
+      }
+      return name.includes(q);
+    });
+
+    return matches.sort((a, b) => {
+      const na = normalize(a.name);
+      const nb = normalize(b.name);
+      const score = (n: string, raw: string) =>
+        n === q ? 0 : n.startsWith(q) ? 1 : words(raw).some((w) => w === q) ? 2 : 3;
+      return score(na, a.name) - score(nb, b.name);
+    });
   }, [games, inventorySearch]);
 
   const openCreateGameModal = () => {
@@ -981,7 +994,7 @@ export default function AdminPage() {
             <p className="font-pixel text-[10px] text-nb-amber">PLAYER 1 ▸ LOGIN</p>
             <h1 className="mt-2 text-2xl font-bold text-stone-900">Quản trị Boardgame Nam Bún</h1>
             <p className="text-sm text-stone-500 mt-1">
-              Vui lòng nhập mật khẩu quản trị để tiếp tục.
+              Vui lòng nhập mật khẩu để tiếp tục.
             </p>
           </div>
 
@@ -991,7 +1004,7 @@ export default function AdminPage() {
                 htmlFor="admin-passcode"
                 className="block text-sm font-medium text-stone-700 mb-1.5"
               >
-                Mật khẩu quản trị
+                Mật khẩu
               </label>
               <input
                 id="admin-passcode"
@@ -1002,7 +1015,7 @@ export default function AdminPage() {
                   setPasscodeInput(e.target.value);
                   if (authError) setAuthError(null);
                 }}
-                placeholder="Nhập mật khẩu quản trị..."
+                placeholder="Nhập mật khẩu..."
                 autoFocus
                 className="w-full px-4 py-2.5 rounded-xl border border-stone-300 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 text-stone-900"
               />
