@@ -154,8 +154,30 @@ def parse_bgg_thing_xml(xml_text: str) -> dict:
         el.attrib.get("value", "").strip()
         for el in item.findall("link[@type='boardgamecategory']")
         if el.attrib.get("value")
-    ]
-    category = ", ".join(categories[:3])
+    ][:3]
+
+    # BGG classifies Cooperative as a mechanic and Family/Strategy/Party as subdomains (ranks).
+    mechanics = {
+        el.attrib.get("value", "").strip()
+        for el in item.findall("link[@type='boardgamemechanic']")
+        if el.attrib.get("value")
+    }
+    if "Cooperative Game" in mechanics and not any("cooperative" in c.lower() for c in categories):
+        categories.append("Cooperative")
+
+    rank_names = {
+        el.attrib.get("name", "").strip()
+        for el in item.findall("statistics/ratings/ranks/rank")
+        if el.attrib.get("name")
+    }
+    if "familygames" in rank_names and not any("family" in c.lower() for c in categories):
+        categories.append("Family")
+    if "strategygames" in rank_names and not any("strategy" in c.lower() for c in categories):
+        categories.append("Strategy")
+    if "partygames" in rank_names and not any("party" in c.lower() for c in categories):
+        categories.append("Party")
+
+    category = ", ".join(categories)
 
     avg_el = item.find("statistics/ratings/average")
     weight_el = item.find("statistics/ratings/averageweight")

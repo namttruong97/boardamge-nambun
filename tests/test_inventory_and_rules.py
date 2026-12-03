@@ -296,10 +296,13 @@ def test_translate_cache_and_rules_moderation_flow(
     assert patch_resp.status_code == 200
     assert patch_resp.json()["status"] == "approved"
     assert patch_resp.json()["reviewed_at"] is not None
+    input_file = Path(isolated_env["uploads_dir"]) / f"{job_id}.pdf"
+    assert not input_file.exists()
 
     # 5. Public search with Vietnamese diacritic-insensitive & fuzzy match
     search_exact = client.get("/api/rules/search?q=chinh phuc sao hoa").json()["items"]
     assert len(search_exact) == 1
+    assert client.get("/api/rules/search?q=yinzi%20ming").json()["items"] == []
     assert search_exact[0]["id"] == rule_id
 
     search_fuzzy = client.get("/api/rules/search?q=terrafrming").json()["items"]

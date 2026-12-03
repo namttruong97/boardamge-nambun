@@ -68,13 +68,22 @@ def _fuzzy_score(norm_query: str, norm_target: str) -> float:
     if norm_query in norm_target:
         return 0.85
 
+    q_tokens = norm_query.split()
+    t_tokens = norm_target.split()
+    if q_tokens and t_tokens:
+        per_token = []
+        for qt in q_tokens:
+            best = max(
+                (0.9 if qt in tt else difflib.SequenceMatcher(None, qt, tt).ratio() for tt in t_tokens),
+                default=0.0,
+            )
+            per_token.append(best)
+        # Every word in the query must reasonably match a word in the target.
+        if min(per_token) >= 0.68:
+            return sum(per_token) / len(per_token) * 0.85
+
     full_ratio = difflib.SequenceMatcher(None, norm_query, norm_target).ratio()
-    token_scores = [
-        difflib.SequenceMatcher(None, norm_query, token).ratio()
-        for token in norm_target.split()
-    ]
-    best_token = max(token_scores, default=0.0)
-    return max(full_ratio, best_token * 0.9)
+    return full_ratio if full_ratio >= 0.72 else 0.0
 
 
 @router.get("/rules/search")
@@ -94,7 +103,7 @@ def search_rules(q: str = Query(default="")) -> dict:
             norm_name = row["normalized_name"] or normalize_text(row["game_name"])
             norm_file = normalize_text(Path(row["original_filename"]).stem)
             score = max(_fuzzy_score(norm_q, norm_name), _fuzzy_score(norm_q, norm_file) * 0.95)
-            if score >= 0.45:
+            if score >= 0.65:
                 scored.append((score, row))
 
         scored.sort(key=lambda item: (item[0], item[1]["id"]), reverse=True)
@@ -116,7 +125,12 @@ def _get_rule_output_path(rule_id: int) -> tuple[sqlite3.Row, Path]:
         raise HTTPException(status_code=404, detail="Không tìm thấy bản dịch luật chơi.")
     output_path = Path(row["output_path"])
     if not output_path.exists():
-        raise HTTPException(status_code=404, detail="File PDF bản dịch không tồn tại trên hệ thống.")
+        # Fallback for DB rows migrated from another machine (e.g. macOS -> Linux).
+        candidate = BASE_DIR / "outputs" / output_path.name
+        if candidate.exists():
+            output_path = candidate
+        else:
+            raise HTTPException(status_code=404, detail="File PDF bản dịch không tồn tại trên hệ thống.")
     return row, output_path
 
 
@@ -199,6 +213,11 @@ def update_admin_rule(rule_id: int, payload: RulePatch) -> dict:
         if payload.status is not None:
             updates["status"] = payload.status
             updates["reviewed_at"] = utc_now_iso()
+            if payload.status == "approved" and existing["input_path"]:
+                # Cache cover before removing the uploaded PDF to save disk space.
+                ensure_cover(existing["file_hash"], existing["input_path"], existing["output_path"])
+                Path(existing["input_path"]).unlink(missing_ok=True)
+                updates["input_path"] = ""
 
         if updates:
             set_clause = ", ".join(f"{col} = ?" for col in updates)

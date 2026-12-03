@@ -93,11 +93,13 @@ async function extractErrorMessage(res: Response, fallback: string): Promise<str
   return fallback;
 }
 
-export default function RulesPage() {
+export default function RulesPage({ night = false }: { night?: boolean } = {}) {
   const [activeTab, setActiveTab] = useState<ActiveTab>('library');
 
   // --- Library (Search & Download) state ---
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(
+    () => new URLSearchParams(window.location.search).get('q') ?? '',
+  );
   const [rules, setRules] = useState<TranslatedRule[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -149,7 +151,15 @@ export default function RulesPage() {
   }, []);
 
   useEffect(() => {
-    fetchRules('');
+    const q = new URLSearchParams(window.location.search).get('q') ?? '';
+    fetchRules(q);
+    const onPopState = () => {
+      const nextQ = new URLSearchParams(window.location.search).get('q') ?? '';
+      setSearchQuery(nextQ);
+      fetchRules(nextQ);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, [fetchRules]);
 
   // Close preview modal on Escape
@@ -192,10 +202,6 @@ export default function RulesPage() {
     }
 
     setSelectedFile(file);
-    if (!gameName.trim()) {
-      const inferredName = file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
-      setGameName(inferredName);
-    }
   };
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
@@ -347,7 +353,7 @@ export default function RulesPage() {
   const hasResult = Boolean((cachedRule || jobStatus?.status === 'done') && resultPreviewUrl);
 
   return (
-    <div className="rules-page">
+    <div className="rules-page" data-theme={night ? 'night' : undefined}>
       <header className="rules-masthead">
         <div className="rules-masthead__inner">
           <div>
@@ -645,6 +651,7 @@ export default function RulesPage() {
                   )}
                   <button
                     type="submit"
+                    disabled={isJobInProgress || !selectedFile || !gameName.trim()}
                     className="rules-btn rules-btn--primary"
                   >
                     {isJobInProgress ? 'Đang dịch PDF...' : 'Bắt đầu dịch PDF'}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { startPixelScene } from '../pages/home/pixelScene';
+import { toggleNightMode, useNightMode } from '../theme';
+import { startPixelScene, type PixelSceneController } from '../pages/home/pixelScene';
 import namBunLogo from '../assets/nam-bun-logo.webp';
 import donutDragonsLogo from '../assets/donut-dragons-logo.png';
 
@@ -25,17 +26,50 @@ export function NamBunMark({ prefix = '' }: { prefix?: string }) {
   );
 }
 
-export function PixelCanvas({ mode, paused }: { mode: 'full' | 'strip'; paused: boolean }) {
+export { isNightHour, useNightMode } from '../theme';
+
+/** Sun / moon button in the header: switches day ↔ night (until the next automatic switch). */
+export function ThemeToggle() {
+  const night = useNightMode();
+  const label = night ? 'Chuyển sang giao diện ban ngày' : 'Chuyển sang giao diện ban đêm';
+  return (
+    <button
+      type="button"
+      onClick={toggleNightMode}
+      className={`nb-pbtn flex h-10 w-10 items-center justify-center ${night ? 'bg-[#2a3266] text-[#FFE9A8]' : 'bg-nb-gold text-nb-ink'}`}
+      aria-label={label}
+      title={label}
+    >
+      <i className={`fa-solid ${night ? 'fa-moon' : 'fa-sun'} text-[17px] leading-none`} aria-hidden="true" />
+    </button>
+  );
+}
+
+export const SKY_BG = { day: 'bg-[#86C8EE]', night: 'bg-[#0A0F25]' } as const;
+
+export function PixelCanvas({ mode, paused, night = false }: { mode: 'full' | 'strip'; paused: boolean; night?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pausedRef = useRef(paused);
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
 
+  // The scene is created once per mode; day/night changes are animated in place (sunset / moonrise).
+  const sceneRef = useRef<PixelSceneController | null>(null);
+  const nightRef = useRef(night);
   useEffect(() => {
     if (!canvasRef.current) return;
-    return startPixelScene(canvasRef.current, mode, () => pausedRef.current);
+    const scene = startPixelScene(canvasRef.current, mode, () => pausedRef.current, nightRef.current);
+    sceneRef.current = scene;
+    return () => {
+      scene.stop();
+      sceneRef.current = null;
+    };
   }, [mode]);
+  useEffect(() => {
+    nightRef.current = night;
+    sceneRef.current?.setNight(night, !prefersReducedMotion());
+  }, [night]);
 
   return <canvas ref={canvasRef} className="nb-pixel pointer-events-none absolute left-0 top-0" aria-hidden="true" />;
 }
@@ -103,7 +137,10 @@ export function SiteHeader({
             ),
           )}
         </nav>
-        {actions ?? <span className="hidden lg:block lg:w-[1px]" aria-hidden="true" />}
+        <div className="flex shrink-0 items-center gap-3">
+          {actions}
+          <ThemeToggle />
+        </div>
       </div>
       {/* mobile nav */}
       <nav className="flex justify-center gap-5 whitespace-nowrap border-t-2 border-[#0F0C1A] py-1.5 font-vt text-xl lg:hidden" aria-label="Điều hướng">
@@ -125,10 +162,11 @@ export function SiteHeader({
 }
 
 export function SiteFooter({ paused }: { paused: boolean }) {
+  const night = useNightMode();
   return (
     <footer>
-      <div className="relative h-28 overflow-hidden bg-[#86C8EE]">
-        <PixelCanvas mode="strip" paused={paused} />
+      <div className={`relative h-28 overflow-hidden ${night ? SKY_BG.night : SKY_BG.day}`}>
+        <PixelCanvas mode="strip" paused={paused} night={night} />
       </div>
       <div className="bg-nb-ink text-nb-cream">
         <div className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-3 px-4 py-6 sm:flex-row sm:px-6 lg:px-8">

@@ -1233,13 +1233,13 @@ export default function AdminPage() {
               <table className="min-w-full divide-y divide-stone-200 text-sm">
                 <thead className="bg-stone-50 text-stone-600 font-semibold">
                   <tr>
-                    <th className="px-4 py-3 text-left">Boardgame</th>
-                    <th className="px-4 py-3 text-left">Tình trạng</th>
-                    <th className="px-4 py-3 text-right">Giá nhập</th>
-                    <th className="px-4 py-3 text-right">Giá bán</th>
-                    <th className="px-4 py-3 text-center">Tồn kho</th>
-                    <th className="px-4 py-3 text-center">BGG Rating</th>
-                    <th className="px-4 py-3 text-right">Thao tác</th>
+                    <th className="px-4 py-3 text-left w-full">Boardgame</th>
+                    <th className="px-4 py-3 text-left whitespace-nowrap w-px">Tình trạng</th>
+                    <th className="px-4 py-3 text-right whitespace-nowrap w-px">Giá nhập</th>
+                    <th className="px-4 py-3 text-right whitespace-nowrap w-px">Giá bán</th>
+                    <th className="px-2.5 py-3 text-center whitespace-nowrap w-px">Tồn kho</th>
+                    <th className="px-3 py-3 text-center whitespace-nowrap w-px">Rating</th>
+                    <th className="px-4 py-3 text-right whitespace-nowrap w-px">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
@@ -1275,9 +1275,9 @@ export default function AdminPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 whitespace-nowrap">
                           <span
-                            className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                            className={`inline-flex whitespace-nowrap px-2.5 py-0.5 rounded-full text-xs font-medium ${
                               game.condition === 'new'
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : 'bg-amber-100 text-amber-800'
@@ -1286,13 +1286,13 @@ export default function AdminPage() {
                             {game.condition === 'new' ? 'Mới' : 'Cũ (2nd)'}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-right text-stone-600">
+                        <td className="px-4 py-3 text-right text-stone-600 whitespace-nowrap">
                           {formatCurrency(game.import_price)}
                         </td>
-                        <td className="px-4 py-3 text-right font-semibold text-stone-900">
+                        <td className="px-4 py-3 text-right font-semibold text-stone-900 whitespace-nowrap">
                           {formatCurrency(game.price)}
                         </td>
-                        <td className="px-4 py-3 text-center">
+                        <td className="px-2.5 py-3 text-center whitespace-nowrap">
                           {game.incoming && (
                             <span
                               className="mb-1 block whitespace-nowrap px-2 py-0.5 text-xs font-semibold bg-emerald-500 text-white"
@@ -1323,7 +1323,7 @@ export default function AdminPage() {
                           )}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-1.5">
+                          <div className="inline-flex items-center gap-3">
                             <button
                               type="button"
                               onClick={() => openEditGameModal(game)}
@@ -1334,7 +1334,7 @@ export default function AdminPage() {
                             <button
                               type="button"
                               onClick={() => openImportModal(game)}
-                              className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-medium"
+                              className="whitespace-nowrap px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-medium"
                             >
                               Nhập thêm
                             </button>

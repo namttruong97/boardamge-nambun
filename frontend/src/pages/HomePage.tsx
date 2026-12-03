@@ -4,7 +4,9 @@ import {
   PixelCanvas,
   SiteFooter,
   SiteHeader,
+  SKY_BG,
   prefersReducedMotion,
+  useNightMode,
   type NavPath,
 } from '../components/PixelChrome';
 import showcaseWingspan from '../assets/showcase/wingspan.png';
@@ -93,7 +95,16 @@ function normalizeSearch(text: string): string {
   return text.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/đ/g, 'd');
 }
 
-type CategoryFilter = 'all' | 'party' | 'deduction' | 'strategy' | 'cooperative' | 'family' | 'dexterity';
+type CategoryFilter =
+  | 'all'
+  | 'party'
+  | 'deduction'
+  | 'strategy'
+  | 'cooperative'
+  | 'family'
+  | 'dexterity'
+  | 'card'
+  | 'economic';
 
 const CATEGORY_TAGS: ReadonlyArray<readonly [CategoryFilter, string]> = [
   ['all', 'Tất cả'],
@@ -103,6 +114,8 @@ const CATEGORY_TAGS: ReadonlyArray<readonly [CategoryFilter, string]> = [
   ['cooperative', 'Cooperative'],
   ['family', 'Family'],
   ['dexterity', 'Dexterity'],
+  ['card', 'Card Game'],
+  ['economic', 'Economic'],
 ];
 
 // A game's free-text category matches a tag when it mentions any of these (diacritics-insensitive) keywords,
@@ -114,6 +127,8 @@ const CATEGORY_KEYWORDS: Record<Exclude<CategoryFilter, 'all'>, string[]> = {
   cooperative: ['cooperative', 'co-op', 'coop', 'hop tac'],
   family: ['family', 'gia dinh'],
   dexterity: ['dexterity', 'kheo leo'],
+  card: ['card game', 'the bai'],
+  economic: ['economic', 'kinh te'],
 };
 
 function matchesCategory(category: string | null | undefined, filter: CategoryFilter): boolean {
@@ -133,6 +148,27 @@ function matchesPlayerFilter(playersStr: string | null | undefined, filter: Play
   if (filter === '3-4') return minPlayers <= 4 && maxPlayers >= 3;
   if (filter === '5+') return maxPlayers >= 5;
   return true;
+}
+
+function getGameLanguage(game: Game): string {
+  const name = game.name ?? '';
+  const normName = normalizeSearch(name);
+  const normDesc = normalizeSearch(game.description ?? '');
+  const combined = `${normName} ${normDesc}`;
+
+  let lang = 'Tiếng Anh';
+  if (/\bCN\b/i.test(name) || /\b(tieng|ban)\s+trung\b/.test(combined)) {
+    lang = 'Tiếng Trung';
+  } else if (/\b(tieng|ban)\s+phap\b/.test(combined)) {
+    lang = 'Tiếng Pháp';
+  } else if (/\b(tieng|ban)\s+thai\b/.test(combined)) {
+    lang = 'Tiếng Thái';
+  }
+
+  if (/\bno[\s-]?text\b/.test(combined)) {
+    return `${lang}, no text`;
+  }
+  return lang;
 }
 
 function loadSelectedFromStorage(): SelectedGameItem[] {
@@ -315,7 +351,7 @@ const FILTER_ROW =
 
 const Divider = () => <span className="hidden h-6 w-1 shrink-0 bg-[#E2CC9C] md:block" aria-hidden="true" />;
 
-export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath) => void }) {
+export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, search?: string) => void }) {
   const [games, setGames] = useState<Game[]>([]);
   const [rulesCount, setRulesCount] = useState<number | null>(null);
   const [settings, setSettings] = useState<ShopSettings>({});
@@ -358,6 +394,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath) =
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; key: number } | null>(null);
   const [animPaused, setAnimPaused] = useState(prefersReducedMotion);
+  const night = useNightMode();
   // Background music: one of three tracks picked at random per visit; muted until the user opts in.
   const [musicOn, setMusicOn] = useState(false);
   const bgmTrack = useMemo(() => BGM_TRACKS[Math.floor(Math.random() * BGM_TRACKS.length)], []);
@@ -584,7 +621,8 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath) =
     if (toastMsg) showToast(toastMsg);
   };
 
-  const goRules = () => onNavigate('/rules');
+  const goRules = (gameName?: string) =>
+    onNavigate('/rules', gameName ? `?q=${encodeURIComponent(gameName)}` : '');
 
   return (
     <div className="nb-home min-h-screen">
@@ -606,8 +644,8 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath) =
       />
 
       {/* HERO: 16-bit animated scene */}
-      <section className="relative overflow-hidden bg-[#86C8EE]">
-        <PixelCanvas mode="full" paused={animPaused} />
+      <section className={`relative overflow-hidden ${night ? SKY_BG.night : SKY_BG.day}`}>
+        <PixelCanvas mode="full" paused={animPaused} night={night} />
         <audio ref={bgmRef} src={bgmTrack} loop preload="none" />
         <button
           type="button"
@@ -637,7 +675,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath) =
                 </a>
                 <button
                   type="button"
-                  onClick={goRules}
+                  onClick={() => goRules()}
                   className="nb-pbtn inline-flex items-center gap-2 bg-nb-cream px-5 py-3 text-2xl text-nb-ink"
                 >
                   <i className="fa-solid fa-scroll text-base text-nb-moss" aria-hidden="true" /> Tìm luật chơi
@@ -654,7 +692,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath) =
                 <span>
                   COMING <span className="text-nb-leaf">{loading ? '--' : pad(incomingCount)}</span>
                 </span>
-                <button type="button" onClick={goRules} className="hover:underline">
+                <button type="button" onClick={() => goRules()} className="hover:underline">
                   RULES PDF <span className="text-nb-sky">{loading || rulesCount === null ? '--' : pad(rulesCount)}</span>
                 </button>
               </div>
@@ -1047,24 +1085,14 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath) =
                 <p className="mt-3 font-pixel text-[8px] text-[#9FB4F0]">
                   ► ITEM #{String(detailGame.id).padStart(3, '0')} · <NamBunMark /> SHOP
                 </p>
-              </div>
-              <div className="flex flex-col pr-0 md:pr-6">
-                <div className="flex flex-wrap gap-3 pl-0.5 pt-1">
-                  <StatusBadge game={detailGame} />
-                  {detailGame.category && (
-                    <span className="nb-pbadge bg-nb-cream text-nb-ink">{detailGame.category.toUpperCase()}</span>
-                  )}
-                  {detailGame.stock > 0 && <span className="nb-pbadge bg-nb-gold text-nb-ink">STOCK {pad(detailGame.stock)}</span>}
-                </div>
-                <h3 id="nb-detail-title" className="mt-4 font-vt text-[44px] leading-[40px]">
-                  {detailGame.name}
-                </h3>
-                <p className="mt-3 font-vt text-[42px] leading-none text-nb-gold">{formatVND(detailGame.price)}</p>
-                <p className="mt-3 whitespace-pre-line font-vt text-[22px] leading-6 text-[#E4E9FF]">
-                  {detailGame.description?.trim() || 'Chưa có mô tả cho game này.'}
-                </p>
                 <dl className="mt-4 space-y-2 font-vt text-xl">
-                  <SpecRow label="► NGƯỜI CHƠI">{detailGame.players ? `${detailGame.players} người` : '—'}</SpecRow>
+                  <SpecRow label="► NGƯỜI CHƠI">
+                    {detailGame.players
+                      ? detailGame.players.includes('người')
+                        ? detailGame.players
+                        : `${detailGame.players} người`
+                      : '—'}
+                  </SpecRow>
                   <SpecRow label="► THỜI GIAN">{detailGame.playtime || '—'}</SpecRow>
                   <SpecRow label="► ĐIỂM BGG">
                     {detailGame.bgg_rating != null ? (
@@ -1085,10 +1113,27 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath) =
                     <SpecRow label="► ĐỘ KHÓ">{`${Number(detailGame.bgg_weight).toFixed(1)} / 5`}</SpecRow>
                   )}
                   <SpecRow label="► TÌNH TRẠNG">{detailGame.condition === 'new' ? 'Mới nguyên seal' : 'Đã qua sử dụng'}</SpecRow>
+                  <SpecRow label="► NGÔN NGỮ">{getGameLanguage(detailGame)}</SpecRow>
                   {detailGame.incoming && (
                     <SpecRow label="► DỰ KIẾN VỀ">{detailGame.incoming_eta || 'Đang cập nhật'}</SpecRow>
                   )}
                 </dl>
+              </div>
+              <div className="flex flex-col pr-0 md:pr-6">
+                <div className="flex flex-wrap gap-3 pl-0.5 pt-1">
+                  <StatusBadge game={detailGame} />
+                  {detailGame.category && (
+                    <span className="nb-pbadge bg-nb-cream text-nb-ink">{detailGame.category.toUpperCase()}</span>
+                  )}
+                  {detailGame.stock > 0 && <span className="nb-pbadge bg-nb-gold text-nb-ink">STOCK {pad(detailGame.stock)}</span>}
+                </div>
+                <h3 id="nb-detail-title" className="mt-4 font-vt text-[44px] leading-[40px]">
+                  {detailGame.name}
+                </h3>
+                <p className="mt-3 font-vt text-[42px] leading-none text-nb-gold">{formatVND(detailGame.price)}</p>
+                <p className="mt-3 whitespace-pre-line font-vt text-[22px] leading-6 text-[#E4E9FF]">
+                  {detailGame.description?.trim() || 'Chưa có mô tả cho game này.'}
+                </p>
                 <div className="mt-7 flex flex-wrap gap-4 pl-1">
                   <button
                     type="button"
@@ -1115,8 +1160,9 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath) =
                   <button
                     type="button"
                     onClick={() => {
+                      const name = detailGame.name;
                       setDetailGame(null);
-                      goRules();
+                      goRules(name);
                     }}
                     className="nb-pbtn inline-flex items-center gap-2 bg-nb-cream px-5 py-3 text-2xl text-nb-ink"
                   >

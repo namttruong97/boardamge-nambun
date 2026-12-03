@@ -518,3 +518,149 @@ textarea,
     scrollbar-width: none;
   }
 }
+
+/* =====================================================================
+   NIGHT THEME — <html class="nb-night"> (see src/theme.ts: 18:00–04:59
+   automatically, or the sun/moon toggle in the header).
+   Surfaces turn moonlit navy, text turns cream, orange/gold accents stay
+   as "lantern" colours. Unlayered so it wins over Tailwind utilities.
+   ===================================================================== */
+html.nb-night {
+  --nbn-floor: #0b0e20;
+  --nbn-floor2: #0f132a;
+  --nbn-surface: #2a3266;
+  --nbn-surface-hi: #333d78;
+  --nbn-edge: #1b2150;
+  --nbn-line: #07091a;
+  --nbn-text: #f2e8d5;
+  --nbn-text2: #9aa1cf;
+  --nbn-glow: rgba(255, 190, 90, 0.35);
+  color-scheme: dark;
+}
+html.nb-night body { background-color: var(--nbn-floor); color: var(--nbn-text); }
+html.nb-night .nb-checker {
+  background-color: var(--nbn-floor);
+  background-image: repeating-conic-gradient(var(--nbn-floor2) 0 25%, transparent 0 50%);
+}
+
+/* pixel components */
+html.nb-night :is(.nb-ppanel, .nb-pcard) {
+  background: var(--nbn-surface);
+  box-shadow:
+    0 -4px 0 0 var(--nbn-line), 0 4px 0 0 var(--nbn-line), -4px 0 0 0 var(--nbn-line), 4px 0 0 0 var(--nbn-line),
+    inset 0 -4px 0 0 var(--nbn-edge), inset 0 3px 0 0 rgba(255, 255, 255, 0.08);
+}
+html.nb-night :is(.nb-pdrop, .nb-pcard) { filter: drop-shadow(6px 6px 0 rgba(0, 0, 0, 0.45)); }
+html.nb-night .nb-pcard:hover {
+  background: var(--nbn-surface-hi);
+  filter: drop-shadow(6px 12px 0 rgba(0, 0, 0, 0.45)) drop-shadow(0 0 14px rgba(255, 190, 90, 0.25));
+}
+html.nb-night .nb-pcard img { filter: brightness(0.88) saturate(0.92); }
+html.nb-night .nb-pcard:hover img { filter: none; }
+html.nb-night .nb-ptag {
+  background: var(--nbn-surface);
+  color: var(--nbn-text);
+  box-shadow:
+    0 -3px 0 0 var(--nbn-line), 0 3px 0 0 var(--nbn-line), -3px 0 0 0 var(--nbn-line), 3px 0 0 0 var(--nbn-line),
+    inset 0 -3px 0 0 var(--nbn-edge);
+}
+html.nb-night .nb-ptag:hover { background: var(--nbn-surface-hi); }
+html.nb-night .nb-ptag.is-on {
+  background: #e07a2e;
+  color: #fff;
+  box-shadow:
+    0 -3px 0 0 var(--nbn-line), 0 3px 0 0 var(--nbn-line), -3px 0 0 0 var(--nbn-line), 3px 0 0 0 var(--nbn-line),
+    inset 0 -3px 0 0 #a8521c, 0 0 14px var(--nbn-glow);
+}
+html.nb-night .nb-pbtn.bg-nb-amber { box-shadow:
+  0 -3px 0 0 var(--nbn-line), 0 3px 0 0 var(--nbn-line), -3px 0 0 0 var(--nbn-line), 3px 0 0 0 var(--nbn-line),
+  inset 0 -4px 0 0 rgba(0, 0, 0, 0.22), inset 0 3px 0 0 rgba(255, 255, 255, 0.35), 0 0 16px var(--nbn-glow); }
+
+/* palette utilities used in the page markup (header/footer use bg-nb-ink + light text, so they are untouched) */
+html.nb-night main .bg-nb-cream,
+html.nb-night section .bg-nb-cream,
+html.nb-night [role='dialog'] .bg-nb-cream,
+html.nb-night aside .bg-nb-cream { background-color: var(--nbn-surface); }
+html.nb-night :is(main, section, aside, [role='dialog']) .text-nb-ink { color: var(--nbn-text); }
+html.nb-night .text-nb-ink2 { color: var(--nbn-text2); }
+/* dark text stays dark on the gold / orange / white accents */
+html.nb-night :is(.bg-nb-gold, .bg-nb-amber, .bg-white, .nb-pbadge).text-nb-ink,
+html.nb-night :is(.bg-nb-gold, .bg-nb-amber) .text-nb-ink { color: #1e1a2e; }
+html.nb-night :is(main, section, aside) ::placeholder { color: #9aa1cf99; }
+html.nb-night :is(main, section, aside) :is(input:not([type='checkbox']):not([type='radio']), select, textarea) { color: var(--nbn-text); }
+
+/* admin: re-point the stone ramp (surfaces light→dark, text dark→light) */
+html.nb-night .nb-admin {
+  --color-stone-50: #222a58;
+  --color-stone-100: #1d2450;
+  --color-stone-200: #3a4384;
+  --color-stone-300: #4a5496;
+  --color-stone-400: #8189bd;
+  --color-stone-500: #9aa1cf;
+  --color-stone-600: #b3b9df;
+  --color-stone-700: #cfd3ee;
+  --color-stone-800: #e6e2da;
+  --color-stone-900: #f2e8d5;
+  --color-stone-950: #fff6e0;
+  --color-amber-50: #3a3060;
+  --color-amber-100: #4a3a5e;
+  --color-emerald-50: #20402e;
+  --color-emerald-100: #29513a;
+  --color-emerald-700: #9fd98a;
+  --color-emerald-800: #b8e6a6;
+  --color-red-50: #4a1f2a;
+  --color-red-100: #5a2632;
+  --color-red-700: #ff9c8a;
+  --color-red-800: #ffb4a6;
+  --color-rose-50: #4a1f2a;
+  --color-rose-100: #5a2632;
+  --color-rose-700: #ff9c8a;
+  --color-rose-800: #ffb4a6;
+  --color-sky-50: #1f3356;
+  --color-sky-100: #27406a;
+  --color-sky-700: #9cc8f0;
+  color: var(--nbn-text);
+}
+html.nb-night .nb-admin .bg-white { background-color: var(--nbn-surface); }
+html.nb-night .nb-admin .rounded-2xl {
+  box-shadow:
+    0 -4px 0 0 var(--nbn-line), 0 4px 0 0 var(--nbn-line), -4px 0 0 0 var(--nbn-line), 4px 0 0 0 var(--nbn-line),
+    inset 0 -4px 0 0 var(--nbn-edge), 10px 10px 0 0 rgba(0, 0, 0, 0.4);
+}
+html.nb-night .nb-admin :is(input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']), select, textarea) {
+  background-color: #1d2450;
+  color: var(--nbn-text);
+  box-shadow:
+    0 -3px 0 0 var(--nbn-line), 0 3px 0 0 var(--nbn-line), -3px 0 0 0 var(--nbn-line), 3px 0 0 0 var(--nbn-line),
+    inset 0 -3px 0 0 var(--nbn-edge) !important;
+}
+html.nb-night .nb-admin :is(input, select, textarea):focus { background-color: var(--nbn-surface-hi); }
+html.nb-night .nb-admin ::placeholder { color: #9aa1cf99; }
+html.nb-night .nb-admin thead tr { background: #07091a; }
+html.nb-night .nb-admin-tab { background: var(--nbn-surface); color: var(--nbn-text); box-shadow: 0 -3px 0 0 var(--nbn-line), 0 3px 0 0 var(--nbn-line), -3px 0 0 0 var(--nbn-line), 3px 0 0 0 var(--nbn-line), inset 0 -3px 0 0 var(--nbn-edge); }
+html.nb-night .nb-admin-tab:hover { background: var(--nbn-surface-hi); }
+html.nb-night .nb-admin-tab[aria-selected='true'] { background: #e07a2e; color: #fff; box-shadow: 0 -3px 0 0 var(--nbn-line), 0 3px 0 0 var(--nbn-line), -3px 0 0 0 var(--nbn-line), 3px 0 0 0 var(--nbn-line), inset 0 -3px 0 0 #a8521c, 0 0 14px var(--nbn-glow); }
+
+/* scrollbar track */
+html.nb-night ::-webkit-scrollbar-track {
+  background-color: var(--nbn-floor);
+  background-image: repeating-conic-gradient(#1a2048 0 25%, transparent 0 50%);
+}
+html.nb-night ::-webkit-scrollbar-button:is(:vertical, :horizontal) { background-color: #9aa1cf; }
+html.nb-night .nb-home { color: var(--nbn-text); }
+html.nb-night .nb-home .border-\[\#E2CC9C\] { border-color: #465096; }
+html.nb-night .nb-home .text-nb-moss { color: #8fd36a; }
+
+/* Day ↔ night switch: colours ease over ~1.8 s while the banner plays its sunset / sunrise (class set by src/theme.ts). */
+html.nb-theme-fade,
+html.nb-theme-fade body,
+html.nb-theme-fade body *,
+html.nb-theme-fade body *::before,
+html.nb-theme-fade body *::after {
+  transition:
+    background-color 1.8s ease 0.5s,
+    color 1.8s ease 0.5s,
+    border-color 1.8s ease 0.5s,
+    box-shadow 1.8s ease 0.5s,
+    filter 1.8s ease 0.5s !important;
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { SiteFooter, SiteHeader, prefersReducedMotion, type NavPath } from './components/PixelChrome';
+import { SiteFooter, SiteHeader, prefersReducedMotion, useNightMode, type NavPath } from './components/PixelChrome';
 import AdminPage from './pages/AdminPage';
 import HomePage from './pages/HomePage';
 import RulesPage from './pages/RulesPage';
@@ -14,6 +14,7 @@ function resolveRoute(pathname: string): RoutePath {
 
 export default function App() {
   const [route, setRoute] = useState<RoutePath>(() => resolveRoute(window.location.pathname));
+  const night = useNightMode();
 
   useEffect(() => {
     const onPopState = () => setRoute(resolveRoute(window.location.pathname));
@@ -21,9 +22,11 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigate = (target: RoutePath) => {
-    if (target === route) return;
-    window.history.pushState({}, '', target);
+  const navigate = (target: RoutePath, search = '') => {
+    const nextUrl = search ? `${target}${search.startsWith('?') ? search : `?${search}`}` : target;
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (nextUrl === currentUrl && target === route) return;
+    window.history.pushState({}, '', nextUrl);
     setRoute(target);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -36,7 +39,7 @@ export default function App() {
       <SiteHeader route={route} onNavigate={navigate} />
       <div className="nb-soil h-4" aria-hidden="true" />
       <main className={`nb-checker flex-1 ${route === '/admin' ? 'nb-admin' : ''}`}>
-        {route === '/rules' && <RulesPage />}
+        {route === '/rules' && <RulesPage night={night} />}
         {route === '/admin' && <AdminPage />}
       </main>
       <SiteFooter paused={prefersReducedMotion()} />
