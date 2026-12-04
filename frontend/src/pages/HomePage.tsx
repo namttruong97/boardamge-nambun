@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memberHeaders, useMember } from '../member';
 import {
   NamBunMark,
   PixelCanvas,
@@ -27,7 +28,8 @@ export interface Game {
   players: string | null;
   playtime: string | null;
   price: number;
-  import_price?: number | null;
+  /** Only present for a logged-in member, and only on games offered to members. */
+  member_price?: number | null;
   stock: number;
   /** On its way to the shop ("Đang về") — can be pre-ordered. */
   incoming?: boolean;
@@ -258,16 +260,24 @@ function buildMessengerUrl(settings: ShopSettings, prefillText?: string): string
   return fbUrl || null;
 }
 
-function formatSelectionText(items: SelectedGameItem[], shopName: string): string {
+function formatSelectionText(
+  items: SelectedGameItem[],
+  shopName: string,
+  priceOf: (game: Game) => number,
+  memberName?: string,
+): string {
   const lines = items.map((item, idx) => {
     const condLabel = item.game.condition === 'new' ? 'Mới' : 'Used';
     const preorder = item.game.incoming
       ? `, đặt trước${item.game.incoming_eta ? ` – dự kiến ${item.game.incoming_eta}` : ''}`
       : '';
-    return `${idx + 1}. ${item.game.name} (${condLabel}${preorder}) x${item.quantity} — ${formatVND(item.game.price * item.quantity)}`;
+    return `${idx + 1}. ${item.game.name} (${condLabel}${preorder}) x${item.quantity} — ${formatVND(priceOf(item.game) * item.quantity)}`;
   });
-  const total = items.reduce((sum, item) => sum + item.game.price * item.quantity, 0);
-  return [`Chào ${shopName}, mình muốn hỏi các game sau:`, ...lines, `Tạm tính: ${formatVND(total)}`].join('\n');
+  const total = items.reduce((sum, item) => sum + priceOf(item.game) * item.quantity, 0);
+  const intro = memberName
+    ? `Chào ${shopName}, mình là hội viên ${memberName}, mình muốn hỏi các game sau (giá hội viên):`
+    : `Chào ${shopName}, mình muốn hỏi các game sau:`;
+  return [intro, ...lines, `Tạm tính: ${formatVND(total)}`].join('\n');
 }
 
 type GameImageProps = { src: string | null | undefined; alt: string; className?: string };
@@ -402,6 +412,18 @@ const Divider = () => <span className="hidden h-6 w-1 shrink-0 bg-[#E2CC9C] md:b
 
 export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, search?: string) => void }) {
   const [games, setGames] = useState<Game[]>([]);
+  const member = useMember();
+  const gamesById = useMemo(() => new Map(games.map((g) => [g.id, g])), [games]);
+  // Price this visitor pays. The bag keeps old game snapshots, so always read the live game:
+  // after a logout the live list no longer carries member prices.
+  const priceOf = useCallback(
+    (game: Game) => {
+      const live = gamesById.get(game.id);
+      if (!live) return game.price;
+      return live.member_price ?? live.price;
+    },
+    [gamesById],
+  );
   const [rulesCount, setRulesCount] = useState<number | null>(null);
   const [settings, setSettings] = useState<ShopSettings>({});
   const [loading, setLoading] = useState(true);
@@ -529,7 +551,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
     setError(null);
     try {
       const [gamesRes, settingsRes, rulesRes] = await Promise.all([
-        fetch('/api/games'),
+        fetch('/api/games', { headers: memberHeaders() }),
         fetch('/api/settings').catch(() => null),
         fetch('/api/rules/search').catch(() => null),
       ]);
@@ -551,9 +573,11 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
     }
   };
 
+  // Reload when a member logs in or out: the server decides who sees member prices.
   useEffect(() => {
     fetchData();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [member.token]);
 
   useEffect(() => saveSelectedToStorage(selectedItems), [selectedItems]);
 
@@ -586,9 +610,10 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
       if (availability === 'in_stock' && game.stock <= 0) return false;
       if (availability === 'incoming' && !game.incoming) return false;
       if (!matchesPlayerFilter(game.players, playerFilter)) return false;
-      if (priceFilter === 'under_500k' && game.price >= 500_000) return false;
-      if (priceFilter === '500k_1m' && (game.price < 500_000 || game.price > 1_000_000)) return false;
-      if (priceFilter === 'over_1m' && game.price <= 1_000_000) return false;
+      const price = game.member_price ?? game.price;
+      if (priceFilter === 'under_500k' && price >= 500_000) return false;
+      if (priceFilter === '500k_1m' && (price < 500_000 || price > 1_000_000)) return false;
+      if (priceFilter === 'over_1m' && price <= 1_000_000) return false;
       if (q) {
         const normName = normalizeSearch(game.name);
         if (q.length <= 2) {
@@ -604,9 +629,9 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
     list.sort((a, b) => {
       switch (sortBy) {
         case 'price_asc':
-          return a.price - b.price;
+          return (a.member_price ?? a.price) - (b.member_price ?? b.price);
         case 'price_desc':
-          return b.price - a.price;
+          return (b.member_price ?? b.price) - (a.member_price ?? a.price);
         case 'bgg_desc':
           return (b.bgg_rating ?? -1) - (a.bgg_rating ?? -1);
         case 'name':
@@ -714,14 +739,17 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
 
   const totalCount = useMemo(() => selectedItems.reduce((sum, item) => sum + item.quantity, 0), [selectedItems]);
   const totalPrice = useMemo(
-    () => selectedItems.reduce((sum, item) => sum + item.game.price * item.quantity, 0),
-    [selectedItems],
+    () => selectedItems.reduce((sum, item) => sum + priceOf(item.game) * item.quantity, 0),
+    [selectedItems, priceOf],
   );
 
   const shopName = settings.shop_name?.trim() || DEFAULT_SHOP_NAME;
   const selectionText = useMemo(
-    () => (selectedItems.length ? formatSelectionText(selectedItems, shopName) : ''),
-    [selectedItems, shopName],
+    () =>
+      selectedItems.length
+        ? formatSelectionText(selectedItems, shopName, priceOf, member.profile?.display_name)
+        : '',
+    [selectedItems, shopName, priceOf, member.profile],
   );
   const messengerUrl = useMemo(() => buildMessengerUrl(settings, selectionText), [settings, selectionText]);
 
@@ -730,7 +758,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
       showToast('Túi đồ đang trống');
       return;
     }
-    const text = formatSelectionText(selectedItems, shopName);
+    const text = formatSelectionText(selectedItems, shopName, priceOf, member.profile?.display_name);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -1094,7 +1122,17 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
                             </span>
                           )}
                         </div>
-                        <p className="nb-price mt-2 font-vt text-[30px] leading-8 sm:text-[34px]">{formatVND(game.price)}</p>
+                        {game.member_price != null ? (
+                          <div className="mt-2">
+                            <p className="nb-price font-vt text-[30px] leading-8 sm:text-[34px]">
+                              <i className="fa-solid fa-star mr-1 text-[16px] text-nb-amber" aria-label="Giá hội viên" />
+                              {formatVND(game.member_price)}
+                            </p>
+                            <p className="font-vt text-lg leading-5 text-[#8A7F99] line-through">{formatVND(game.price)}</p>
+                          </div>
+                        ) : (
+                          <p className="nb-price mt-2 font-vt text-[30px] leading-8 sm:text-[34px]">{formatVND(game.price)}</p>
+                        )}
                         {game.incoming && (
                           <p className="line-clamp-1 font-vt text-lg leading-5 text-nb-moss">
                             ► Dự kiến về{game.incoming_eta ? `: ${game.incoming_eta}` : ''}
@@ -1259,7 +1297,17 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
                 <h3 id="nb-detail-title" className="mt-4 font-vt text-[44px] leading-[40px]">
                   {detailGame.name}
                 </h3>
-                <p className="mt-3 font-vt text-[42px] leading-none text-nb-gold">{formatVND(detailGame.price)}</p>
+                {detailGame.member_price != null ? (
+                  <div className="mt-3">
+                    <p className="font-pixel text-[9px] text-nb-gold">★ GIÁ HỘI VIÊN</p>
+                    <p className="mt-1 font-vt text-[42px] leading-none text-nb-gold">{formatVND(detailGame.member_price)}</p>
+                    <p className="mt-1 font-vt text-2xl leading-none text-[#B8B2D0] line-through">
+                      {formatVND(detailGame.price)}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-3 font-vt text-[42px] leading-none text-nb-gold">{formatVND(detailGame.price)}</p>
+                )}
                 <p className="mt-3 whitespace-pre-line font-vt text-[22px] leading-6 text-[#E4E9FF]">
                   {detailGame.description?.trim() || 'Chưa có mô tả cho game này.'}
                 </p>
@@ -1388,7 +1436,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
                               +
                             </button>
                           </div>
-                          <p className="nb-price font-vt text-2xl leading-6">{formatVND(game.price * quantity)}</p>
+                          <p className="nb-price font-vt text-2xl leading-6">{formatVND(priceOf(game) * quantity)}</p>
                         </div>
                       </div>
                       <button

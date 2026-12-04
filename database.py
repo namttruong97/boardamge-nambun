@@ -41,6 +41,18 @@ def slugify(text: str) -> str:
     return slug or "boardgame"
 
 
+def unique_rule_slug(conn: sqlite3.Connection, name: str, exclude_id: int | None = None) -> str:
+    """Public URL id of a rulebook, from its game name: 'Catan' -> 'catan', then 'catan-2', ..."""
+    base = slugify(name)
+    candidate, n = base, 2
+    while conn.execute(
+        "SELECT 1 FROM translated_rules WHERE slug = ? AND id IS NOT ?", (candidate, exclude_id)
+    ).fetchone():
+        candidate = f"{base}-{n}"
+        n += 1
+    return candidate
+
+
 def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
     """Open a SQLite connection with Row factory and foreign keys enabled."""
     target = db_path or DB_PATH
@@ -60,10 +72,54 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "incoming_eta" not in game_columns:
         conn.execute("ALTER TABLE games ADD COLUMN incoming_eta TEXT NOT NULL DEFAULT ''")
 
+    order_columns = {row["name"] for row in conn.execute("PRAGMA table_info(orders)")}
+    if "order_code" not in order_columns:
+        # Groups order lines bought together (one customer, one checkout, many games).
+        # Empty for orders recorded before multi-game orders existed: each row is its own order.
+        conn.execute("ALTER TABLE orders ADD COLUMN order_code TEXT NOT NULL DEFAULT ''")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_order_code ON orders(order_code)")
+    if "customer_id" not in order_columns:
+        # Link to the customers table (NULL for orders recorded before customers existed).
+        conn.execute(
+            "ALTER TABLE orders ADD COLUMN customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL"
+        )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders(customer_id)")
+
+    if "member_price" not in game_columns:
+        # Price for members, set by hand per game. NULL = not offered to members (hidden from their list).
+        conn.execute("ALTER TABLE games ADD COLUMN member_price REAL")
+
+    customer_columns = {row["name"] for row in conn.execute("PRAGMA table_info(customers)")}
+    if "is_member" not in customer_columns:
+        # Membership (members will get member prices later); member_since = when they joined.
+        conn.execute("ALTER TABLE customers ADD COLUMN is_member INTEGER NOT NULL DEFAULT 0")
+    if "member_since" not in customer_columns:
+        conn.execute("ALTER TABLE customers ADD COLUMN member_since TEXT")
+    if "member_code" not in customer_columns:
+        # Login code: day of birth (2 digits) + last 4 phone digits. NULL = no birthday yet.
+        conn.execute("ALTER TABLE customers ADD COLUMN member_code TEXT")
+    if "birthday" not in customer_columns:
+        conn.execute("ALTER TABLE customers ADD COLUMN birthday TEXT")  # YYYY-MM-DD
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_member_code "
+        "ON customers(member_code) WHERE member_code IS NOT NULL"
+    )
+
     rule_columns = {row["name"] for row in conn.execute("PRAGMA table_info(translated_rules)")}
     if "translator" not in rule_columns:
         # Who translated the rulebook (a person, for imported manual translations); empty for AI jobs.
         conn.execute("ALTER TABLE translated_rules ADD COLUMN translator TEXT NOT NULL DEFAULT ''")
+    if "slug" not in rule_columns:
+        # Public URLs use the slug, not the sequential id, so rulebooks cannot be found by counting.
+        conn.execute("ALTER TABLE translated_rules ADD COLUMN slug TEXT")
+    for row in conn.execute("SELECT id, game_name FROM translated_rules WHERE slug IS NULL OR slug = '' ORDER BY id").fetchall():
+        conn.execute(
+            "UPDATE translated_rules SET slug = ? WHERE id = ?",
+            (unique_rule_slug(conn, row["game_name"], exclude_id=row["id"]), row["id"]),
+        )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_translated_rules_slug ON translated_rules(slug) WHERE slug IS NOT NULL"
+    )
 
 
 def init_db(db_path: Path | None = None) -> None:
@@ -111,6 +167,17 @@ def init_db(db_path: Path | None = None) -> None:
                 cost_price REAL NOT NULL,
                 note TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS customers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                phone TEXT NOT NULL UNIQUE,
+                facebook_url TEXT NOT NULL DEFAULT '',
+                address TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS settings (

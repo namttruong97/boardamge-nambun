@@ -59,8 +59,10 @@ function useIsTouchViewer(): boolean {
   return matches;
 }
 
+/** ".../preview" or ".../preview?key=..." -> ".../page/N" (keeping the access key, if any). */
 function pageImageUrl(previewUrl: string, page: number): string {
-  return `${previewUrl.replace(/\/preview$/, '')}/page/${page}`;
+  const [path, query] = previewUrl.split('?');
+  return `${path.replace(/\/preview$/, '')}/page/${page}${query ? `?${query}` : ''}`;
 }
 
 /** Scrollable page-image viewer (with zoom) used instead of an iframe on touch devices. */

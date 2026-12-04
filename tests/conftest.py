@@ -23,6 +23,10 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(database, "DB_PATH", db_path)
     monkeypatch.setattr(app_module, "UPLOADS_DIR", uploads_dir)
     monkeypatch.setattr(app_module, "OUTPUTS_DIR", outputs_dir)
+    import routers.rules as rules_module
+
+    monkeypatch.setattr(rules_module, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(rules_module, "COVERS_DIR", tmp_path / "covers")
     monkeypatch.setenv("ADMIN_PASSCODE", "testpass2026")
     app_module.JOBS.clear()
 

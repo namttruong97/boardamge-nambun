@@ -366,6 +366,8 @@
 .nb-admin table { border-collapse: separate; border-spacing: 0; }
 .nb-admin thead tr { background: #2a2445; color: #fff6e0; }
 .nb-admin thead th { color: #f6c445; font-size: 1.15rem; text-transform: uppercase; letter-spacing: 0.04em; }
+/* Long admin lists scroll inside a fixed-height box; the header row stays visible. */
+.nb-admin .nb-table-scroll thead th { position: sticky; top: 0; z-index: 2; background: inherit; }
 
 /* Modal backdrops */
 .nb-admin .bg-black\/50 { background-color: rgba(14, 12, 26, 0.75); }

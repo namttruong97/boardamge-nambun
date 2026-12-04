@@ -26,7 +26,7 @@ sys.path.insert(0, str(REPO))
 import pymupdf  # noqa: E402
 
 import database  # noqa: E402
-from database import get_connection, normalize_text, utc_now_iso  # noqa: E402
+from database import get_connection, normalize_text, unique_rule_slug, utc_now_iso  # noqa: E402
 
 _PREFIX = re.compile(r"^\s*(vh|viet\s*hoa)\s*[-_:]\s*", re.I)
 _SUFFIX = re.compile(r"\s*[-_(\[]?\s*(viet\s*hoa|ban\s*dich|tieng\s*viet|vh)\s*[)\]]?\s*$", re.I)
@@ -100,10 +100,21 @@ def import_pdfs(targets: list[str], translator: str, outputs_dir: Path, dry_run:
                 """
                 INSERT INTO translated_rules (
                     game_name, normalized_name, status, file_hash, original_filename, provider,
-                    input_path, output_path, page_count, created_at, reviewed_at, translator
-                ) VALUES (?, ?, 'approved', ?, ?, 'manual', '', ?, ?, ?, ?, ?)
+                    input_path, output_path, page_count, created_at, reviewed_at, translator, slug
+                ) VALUES (?, ?, 'approved', ?, ?, 'manual', '', ?, ?, ?, ?, ?, ?)
                 """,
-                (name, normalize_text(name), file_hash, path.name, str(dest), page_count, now, now, translator),
+                (
+                    name,
+                    normalize_text(name),
+                    file_hash,
+                    path.name,
+                    str(dest),
+                    page_count,
+                    now,
+                    now,
+                    translator,
+                    unique_rule_slug(conn, name),
+                ),
             )
             conn.commit()
             stats["imported"] += 1

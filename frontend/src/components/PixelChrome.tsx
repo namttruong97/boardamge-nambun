@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { toggleNightMode, useNightMode } from '../theme';
+import { MemberButton } from './MemberLogin';
 import { startPixelScene, type PixelSceneController } from '../pages/home/pixelScene';
 import namBunLogo from '../assets/nam-bun-logo.webp';
 import donutDragonsLogo from '../assets/donut-dragons-logo.png';
@@ -138,6 +139,7 @@ export function SiteHeader({
           )}
         </nav>
         <div className="flex shrink-0 items-center gap-3">
+          <MemberButton />
           {actions}
           <ThemeToggle />
         </div>

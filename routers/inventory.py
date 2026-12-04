@@ -9,12 +9,19 @@ import os
 import secrets
 import sqlite3
 import time
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from database import get_connection, normalize_text, slugify, utc_now_iso
+from routers.member_auth import (
+    MEMBER_TOKEN_HEADER,
+    member_code_for,
+    member_from_token,
+    revoke_member_sessions,
+)
 
 router = APIRouter(prefix="/api", tags=["inventory"])
 
@@ -118,6 +125,7 @@ class GameCreate(BaseModel):
     bgg_weight: float | None = None
     incoming: bool = False  # on its way to the shop ("Đang về"), can be pre-ordered
     incoming_eta: str = ""  # free text ETA shown to customers, e.g. "tháng 12"
+    member_price: float | None = Field(default=None, ge=0)  # None = not offered to members
 
 
 class GameUpdate(BaseModel):
@@ -137,6 +145,16 @@ class GameUpdate(BaseModel):
     bgg_weight: float | None = None
     incoming: bool | None = None
     incoming_eta: str | None = None
+    member_price: float | None = Field(default=None, ge=0)  # send null to remove from member list
+
+
+class MemberPriceItem(BaseModel):
+    game_id: int
+    member_price: float | None = Field(default=None, ge=0)
+
+
+class MemberPricesUpdate(BaseModel):
+    items: list[MemberPriceItem]
 
 
 class StockImportCreate(BaseModel):
@@ -146,13 +164,51 @@ class StockImportCreate(BaseModel):
     note: str = ""
 
 
-class OrderCreate(BaseModel):
+class OrderItemCreate(BaseModel):
     game_id: int
-    buyer_name: str = Field(..., min_length=1)
-    buyer_contact: str = ""
     quantity: int = Field(default=1, gt=0)
     sale_price: float | None = Field(default=None, ge=0)
+
+
+class CustomerIn(BaseModel):
+    name: str = Field(..., min_length=1)
+    phone: str = Field(..., min_length=1)
+    facebook_url: str = ""
+    address: str = ""
+
+
+class CustomerCreate(CustomerIn):
     note: str = ""
+    is_member: bool = False
+    birthday: str = ""  # YYYY-MM-DD; the member code is derived from it
+
+
+class CustomerUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1)
+    phone: str | None = Field(default=None, min_length=1)
+    facebook_url: str | None = None
+    address: str | None = None
+    note: str | None = None
+    is_member: bool | None = None
+    birthday: str | None = None  # "" removes it (and with it the member code)
+
+
+class OrderCreate(BaseModel):
+    """One checkout: a buyer and one or more games.
+
+    Send ``customer`` (name + phone, matched to the customers table by phone) and ``items``
+    for a multi-game order. The older shapes (``buyer_name`` / ``buyer_contact``, and
+    ``game_id`` / ``quantity`` / ``sale_price`` at the top level) still work.
+    """
+
+    customer: CustomerIn | None = None
+    buyer_name: str = ""
+    buyer_contact: str = ""
+    note: str = ""
+    items: list[OrderItemCreate] | None = None
+    game_id: int | None = None
+    quantity: int = Field(default=1, gt=0)
+    sale_price: float | None = Field(default=None, ge=0)
 
 
 def _unique_slug(conn: sqlite3.Connection, base_slug: str, exclude_id: int | None = None) -> str:
@@ -399,6 +455,8 @@ def list_games(
     search: str = Query(default=""),
     condition: str = Query(default=""),
     in_stock_only: bool = Query(default=False),
+    authorization: str | None = Header(default=None),
+    x_member_token: str | None = Header(default=None, alias=MEMBER_TOKEN_HEADER),
 ) -> dict:
     conn = get_connection()
     try:
@@ -419,6 +477,13 @@ def list_games(
         ).fetchall()
 
         items = [_row_to_dict(r) for r in rows]
+        if not is_admin_authorization(authorization):
+            # Members see member prices (only games that have one); nobody but the admin sees cost.
+            is_member = member_from_token(x_member_token) is not None
+            for item in items:
+                item.pop("import_price", None)
+                if not is_member or item.get("member_price") is None:
+                    item.pop("member_price", None)
         norm_search = normalize_text(search)
         if norm_search:
             items = [
@@ -434,6 +499,36 @@ def list_games(
         conn.close()
 
 
+@router.put("/games/member-prices", dependencies=[Depends(require_admin)])
+def update_member_prices(payload: MemberPricesUpdate) -> dict:
+    """Set or clear (null) the member price of many games at once — all or nothing."""
+    now = utc_now_iso()
+    conn = get_connection()
+    try:
+        ids = [item.game_id for item in payload.items]
+        if ids:
+            found = {
+                r["id"]
+                for r in conn.execute(
+                    f"SELECT id FROM games WHERE id IN ({','.join('?' for _ in ids)})", ids
+                )
+            }
+            missing = [i for i in ids if i not in found]
+            if missing:
+                raise HTTPException(status_code=404, detail=f"Không tìm thấy game #{missing[0]}.")
+        changed = 0
+        for item in payload.items:
+            cursor = conn.execute(
+                "UPDATE games SET member_price = ?, updated_at = ? WHERE id = ? AND member_price IS NOT ?",
+                (item.member_price, now, item.game_id, item.member_price),
+            )
+            changed += cursor.rowcount
+        conn.commit()
+        return {"ok": True, "updated": changed}
+    finally:
+        conn.close()
+
+
 @router.post("/games", dependencies=[Depends(require_admin)])
 def create_game(payload: GameCreate) -> dict:
     now = utc_now_iso()
@@ -445,8 +540,8 @@ def create_game(payload: GameCreate) -> dict:
             INSERT INTO games (
                 name, slug, condition, category, players, playtime,
                 price, import_price, stock, image_url, description,
-                bgg_url, bgg_rating, bgg_weight, incoming, incoming_eta, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                bgg_url, bgg_rating, bgg_weight, incoming, incoming_eta, member_price, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload.name.strip(),
@@ -465,6 +560,7 @@ def create_game(payload: GameCreate) -> dict:
                 payload.bgg_weight,
                 int(payload.incoming),
                 payload.incoming_eta.strip(),
+                payload.member_price,
                 now,
                 now,
             ),
@@ -585,80 +681,372 @@ def list_stock_imports() -> dict:
 def list_orders() -> dict:
     conn = get_connection()
     try:
-        rows = conn.execute(
-            """
-            SELECT
-                o.*,
-                g.name AS game_name,
-                g.condition AS game_condition,
-                (o.sale_price - o.cost_price) * o.quantity AS profit
-            FROM orders o
-            JOIN games g ON g.id = o.game_id
-            ORDER BY o.id DESC
-            """
-        ).fetchall()
+        rows = conn.execute(f"{_ORDER_SELECT} ORDER BY o.id DESC").fetchall()
         return {"items": [_row_to_dict(r) for r in rows]}
     finally:
         conn.close()
 
 
-@router.post("/orders", dependencies=[Depends(require_admin)])
-def create_order(payload: OrderCreate) -> dict:
-    now = utc_now_iso()
+def normalize_phone(raw: str) -> str:
+    """Digits only; +84 / 84 prefixes become a leading 0 (0901234567)."""
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if digits.startswith("84") and len(digits) in (11, 12):
+        digits = "0" + digits[2:]
+    return digits
+
+
+def customer_display_name(name: str, phone: str) -> str:
+    """Shop convention: customer name + last 3 digits of the phone (e.g. "Nguyễn Văn A 567")."""
+    tail = phone[-3:] if phone else ""
+    return f"{name.strip()} {tail}".strip()
+
+
+def _upsert_customer(conn: sqlite3.Connection, data: CustomerIn, now: str) -> sqlite3.Row:
+    phone = normalize_phone(data.phone)
+    if not 9 <= len(phone) <= 11:
+        raise HTTPException(status_code=422, detail="Số điện thoại không hợp lệ (cần 9–11 chữ số).")
+    name = " ".join(data.name.split())
+    existing = conn.execute("SELECT * FROM customers WHERE phone = ?", (phone,)).fetchone()
+    if existing:
+        updates = {"name": name}
+        if data.facebook_url.strip():
+            updates["facebook_url"] = data.facebook_url.strip()
+        if data.address.strip():
+            updates["address"] = data.address.strip()
+        changed = {k: v for k, v in updates.items() if existing[k] != v}
+        if changed:
+            changed["updated_at"] = now
+            conn.execute(
+                f"UPDATE customers SET {', '.join(f'{k} = ?' for k in changed)} WHERE id = ?",
+                [*changed.values(), existing["id"]],
+            )
+        return conn.execute("SELECT * FROM customers WHERE id = ?", (existing["id"],)).fetchone()
+    cursor = conn.execute(
+        """
+        INSERT INTO customers (name, phone, facebook_url, address, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (name, phone, data.facebook_url.strip(), data.address.strip(), now, now),
+    )
+    return conn.execute("SELECT * FROM customers WHERE id = ?", (cursor.lastrowid,)).fetchone()
+
+
+def _clean_phone(raw: str) -> str:
+    phone = normalize_phone(raw)
+    if not 9 <= len(phone) <= 11:
+        raise HTTPException(status_code=422, detail="Số điện thoại không hợp lệ (cần 9–11 chữ số).")
+    return phone
+
+
+@router.get("/customers", dependencies=[Depends(require_admin)])
+def list_customers(customer_id: int | None = None) -> dict:
+    """Every customer with purchase stats (orders, games bought, money spent, first/last order)."""
+    where, params = ("WHERE c.id = ?", [customer_id]) if customer_id is not None else ("", [])
     conn = get_connection()
     try:
-        game = conn.execute("SELECT * FROM games WHERE id = ?", (payload.game_id,)).fetchone()
-        if not game:
-            raise HTTPException(status_code=404, detail="Không tìm thấy game.")
+        rows = conn.execute(
+            """
+            SELECT
+                c.*,
+                COUNT(DISTINCT CASE WHEN o.id IS NULL THEN NULL
+                                    WHEN o.order_code = '' THEN 'id:' || o.id
+                                    ELSE o.order_code END) AS order_count,
+                COALESCE(SUM(o.quantity), 0) AS games_bought,
+                COALESCE(SUM(o.sale_price * o.quantity), 0) AS total_spent,
+                MIN(o.created_at) AS first_order_at,
+                MAX(o.created_at) AS last_order_at
+            FROM customers c
+            LEFT JOIN orders o ON o.customer_id = c.id
+            {where}
+            GROUP BY c.id
+            ORDER BY last_order_at IS NULL, last_order_at DESC, c.name
+            """.format(where=where),
+            params,
+        ).fetchall()
+        items = []
+        for r in rows:
+            data = dict(r)
+            data["display_name"] = customer_display_name(r["name"], r["phone"])
+            data["is_member"] = bool(r["is_member"])
+            items.append(data)
+        return {"items": items}
+    finally:
+        conn.close()
 
-        if game["stock"] < payload.quantity:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Không đủ tồn kho (còn {game['stock']}, yêu cầu {payload.quantity}).",
-            )
 
-        sale_price = payload.sale_price if payload.sale_price is not None else game["price"]
-        cost_price = game["import_price"]
-        new_stock = game["stock"] - payload.quantity
+def _get_customer(customer_id: int) -> dict:
+    items = list_customers(customer_id)["items"]
+    if not items:
+        raise HTTPException(status_code=404, detail="Không tìm thấy khách hàng.")
+    return items[0]
 
-        conn.execute(
-            "UPDATE games SET stock = ?, updated_at = ? WHERE id = ?",
-            (new_stock, now, payload.game_id),
+
+def _clean_birthday(raw: str) -> str | None:
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    try:
+        return datetime.strptime(raw, "%Y-%m-%d").date().isoformat()
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Ngày sinh không hợp lệ (định dạng YYYY-MM-DD).") from None
+
+
+def _member_code(
+    conn: sqlite3.Connection, phone: str, birthday: str | None, exclude_id: int | None = None
+) -> str | None:
+    """Member code from the shop rule; refuses a code another customer already has."""
+    code = member_code_for(phone, birthday)
+    if code is None:
+        return None
+    row = conn.execute(
+        "SELECT name, phone FROM customers WHERE member_code = ? AND id IS NOT ?", (code, exclude_id)
+    ).fetchone()
+    if row:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Mã hội viên {code} trùng với khách {customer_display_name(row['name'], row['phone'])} "
+                "(cùng ngày sinh và 4 số cuối SĐT)."
+            ),
         )
+    return code
+
+
+def _phone_taken(conn: sqlite3.Connection, phone: str, exclude_id: int | None = None) -> None:
+    row = conn.execute(
+        "SELECT id, name FROM customers WHERE phone = ? AND id IS NOT ?", (phone, exclude_id)
+    ).fetchone()
+    if row:
+        raise HTTPException(
+            status_code=409,
+            detail=f"SĐT này đã thuộc khách {customer_display_name(row['name'], phone)}.",
+        )
+
+
+@router.post("/customers", dependencies=[Depends(require_admin)])
+def create_customer(payload: CustomerCreate) -> dict:
+    now = utc_now_iso()
+    phone = _clean_phone(payload.phone)
+    conn = get_connection()
+    try:
+        _phone_taken(conn, phone)
+        birthday = _clean_birthday(payload.birthday)
+        member_code = _member_code(conn, phone, birthday)
         cursor = conn.execute(
             """
-            INSERT INTO orders (
-                game_id, buyer_name, buyer_contact, quantity,
-                sale_price, cost_price, note, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO customers (name, phone, facebook_url, address, note, is_member, member_since,
+                                   birthday, member_code, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                payload.game_id,
-                payload.buyer_name.strip(),
-                payload.buyer_contact,
-                payload.quantity,
-                sale_price,
-                cost_price,
-                payload.note,
+                " ".join(payload.name.split()),
+                phone,
+                payload.facebook_url.strip(),
+                payload.address.strip(),
+                payload.note.strip(),
+                int(payload.is_member),
+                now if payload.is_member else None,
+                birthday,
+                member_code,
+                now,
                 now,
             ),
         )
         conn.commit()
+        new_id = cursor.lastrowid
+    finally:
+        conn.close()
+    return _get_customer(new_id)
 
-        row = conn.execute(
-            """
-            SELECT
-                o.*,
-                g.name AS game_name,
-                g.condition AS game_condition,
-                (o.sale_price - o.cost_price) * o.quantity AS profit
-            FROM orders o
-            JOIN games g ON g.id = o.game_id
-            WHERE o.id = ?
-            """,
-            (cursor.lastrowid,),
+
+@router.put("/customers/{customer_id}", dependencies=[Depends(require_admin)])
+def update_customer(customer_id: int, payload: CustomerUpdate) -> dict:
+    now = utc_now_iso()
+    conn = get_connection()
+    try:
+        existing = conn.execute("SELECT * FROM customers WHERE id = ?", (customer_id,)).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Không tìm thấy khách hàng.")
+        updates: dict = {}
+        data = payload.model_dump(exclude_unset=True)
+        if data.get("name") is not None:
+            updates["name"] = " ".join(data["name"].split())
+        if data.get("phone") is not None:
+            phone = _clean_phone(data["phone"])
+            _phone_taken(conn, phone, exclude_id=customer_id)
+            updates["phone"] = phone
+        for key in ("facebook_url", "address", "note"):
+            if data.get(key) is not None:
+                updates[key] = data[key].strip()
+        if data.get("birthday") is not None:
+            updates["birthday"] = _clean_birthday(data["birthday"])
+        # The code follows the phone and birthday, so recompute it whenever either may have changed.
+        updates["member_code"] = _member_code(
+            conn,
+            updates.get("phone", existing["phone"]),
+            updates["birthday"] if "birthday" in updates else existing["birthday"],
+            exclude_id=customer_id,
+        )
+        if data.get("is_member") is not None:
+            updates["is_member"] = int(data["is_member"])
+            if data["is_member"] and not existing["is_member"]:
+                updates["member_since"] = now
+            elif not data["is_member"]:
+                updates["member_since"] = None
+        changed = {k: v for k, v in updates.items() if existing[k] != v}
+        if changed:
+            changed["updated_at"] = now
+            conn.execute(
+                f"UPDATE customers SET {', '.join(f'{k} = ?' for k in changed)} WHERE id = ?",
+                [*changed.values(), customer_id],
+            )
+            if "member_code" in changed or changed.get("is_member") == 0:
+                revoke_member_sessions(conn, customer_id)  # old code / ex-member: log out everywhere
+            # Keep the buyer snapshot on this customer's orders in sync with the new name/phone.
+            if "name" in changed or "phone" in changed:
+                row = conn.execute("SELECT name, phone FROM customers WHERE id = ?", (customer_id,)).fetchone()
+                conn.execute(
+                    "UPDATE orders SET buyer_name = ?, buyer_contact = ? WHERE customer_id = ?",
+                    (row["name"], row["phone"], customer_id),
+                )
+            conn.commit()
+    finally:
+        conn.close()
+    return _get_customer(customer_id)
+
+
+@router.delete("/customers/{customer_id}", dependencies=[Depends(require_admin)])
+def delete_customer(customer_id: int) -> dict:
+    conn = get_connection()
+    try:
+        existing = conn.execute("SELECT id FROM customers WHERE id = ?", (customer_id,)).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Không tìm thấy khách hàng.")
+        has_orders = conn.execute(
+            "SELECT 1 FROM orders WHERE customer_id = ? LIMIT 1", (customer_id,)
         ).fetchone()
-        return _row_to_dict(row)
+        if has_orders:
+            raise HTTPException(
+                status_code=400,
+                detail="Khách này đã có đơn hàng nên không xoá được (để giữ lịch sử chi tiêu).",
+            )
+        revoke_member_sessions(conn, customer_id)
+        conn.execute("DELETE FROM customers WHERE id = ?", (customer_id,))
+        conn.commit()
+        return {"ok": True, "id": customer_id}
+    finally:
+        conn.close()
+
+
+def _new_order_code(now: datetime) -> str:
+    return f"DH{now:%y%m%d}-{secrets.token_hex(3).upper()}"
+
+
+_ORDER_SELECT = """
+    SELECT
+        o.*,
+        c.phone AS customer_phone,
+        c.facebook_url AS customer_facebook_url,
+        c.address AS customer_address,
+        g.name AS game_name,
+        g.condition AS game_condition,
+        (o.sale_price - o.cost_price) * o.quantity AS profit
+    FROM orders o
+    JOIN games g ON g.id = o.game_id
+    LEFT JOIN customers c ON c.id = o.customer_id
+"""
+
+
+@router.post("/orders", dependencies=[Depends(require_admin)])
+def create_order(payload: OrderCreate) -> dict:
+    if payload.items:
+        items = payload.items
+        single = False
+    elif payload.game_id is not None:
+        items = [OrderItemCreate(game_id=payload.game_id, quantity=payload.quantity, sale_price=payload.sale_price)]
+        single = True
+    else:
+        raise HTTPException(status_code=422, detail="Đơn hàng cần ít nhất 1 game.")
+
+    if payload.customer is None and not payload.buyer_name.strip():
+        raise HTTPException(status_code=422, detail="Vui lòng nhập thông tin khách hàng.")
+
+    now = utc_now_iso()
+    order_code = _new_order_code(datetime.now(timezone.utc))
+    conn = get_connection()
+    try:
+        customer_id = None
+        buyer_name = payload.buyer_name.strip()
+        buyer_contact = payload.buyer_contact
+        if payload.customer is not None:
+            customer = _upsert_customer(conn, payload.customer, now)
+            customer_id = customer["id"]
+            buyer_name = customer["name"]
+            buyer_contact = customer["phone"]
+
+        # Validate every line first (same game on several lines is summed) so the order is all-or-nothing.
+        games: dict[int, sqlite3.Row] = {}
+        wanted: dict[int, int] = {}
+        for item in items:
+            game = games.get(item.game_id) or conn.execute(
+                "SELECT * FROM games WHERE id = ?", (item.game_id,)
+            ).fetchone()
+            if not game:
+                raise HTTPException(status_code=404, detail=f"Không tìm thấy game #{item.game_id}.")
+            games[item.game_id] = game
+            wanted[item.game_id] = wanted.get(item.game_id, 0) + item.quantity
+        for game_id, qty in wanted.items():
+            game = games[game_id]
+            if game["stock"] < qty:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Không đủ tồn kho {game['name']} (còn {game['stock']}, yêu cầu {qty}).",
+                )
+
+        row_ids = []
+        for item in items:
+            game = games[item.game_id]
+            sale_price = item.sale_price if item.sale_price is not None else game["price"]
+            conn.execute(
+                "UPDATE games SET stock = stock - ?, updated_at = ? WHERE id = ?",
+                (item.quantity, now, item.game_id),
+            )
+            cursor = conn.execute(
+                """
+                INSERT INTO orders (
+                    game_id, buyer_name, buyer_contact, quantity,
+                    sale_price, cost_price, note, created_at, order_code, customer_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    item.game_id,
+                    buyer_name,
+                    buyer_contact,
+                    item.quantity,
+                    sale_price,
+                    game["import_price"],
+                    payload.note,
+                    now,
+                    order_code,
+                    customer_id,
+                ),
+            )
+            row_ids.append(cursor.lastrowid)
+        conn.commit()
+
+        rows = conn.execute(
+            f"{_ORDER_SELECT} WHERE o.id IN ({','.join('?' for _ in row_ids)}) ORDER BY o.id",
+            row_ids,
+        ).fetchall()
+        lines = [_row_to_dict(r) for r in rows]
+        if single:
+            return lines[0]
+        return {
+            "order_code": order_code,
+            "items": lines,
+            "total_revenue": sum(r["sale_price"] * r["quantity"] for r in lines),
+            "total_profit": sum(r["profit"] for r in lines),
+        }
     finally:
         conn.close()
 
@@ -681,7 +1069,7 @@ def get_admin_stats() -> dict:
         order_row = conn.execute(
             """
             SELECT
-                COUNT(*) AS total_orders,
+                COUNT(DISTINCT CASE WHEN order_code = '' THEN 'id:' || id ELSE order_code END) AS total_orders,
                 COALESCE(SUM(sale_price * quantity), 0) AS total_revenue,
                 COALESCE(SUM(cost_price * quantity), 0) AS total_cost
             FROM orders

@@ -264,9 +264,10 @@ def test_translate_cache_and_rules_moderation_flow(
     rule_id = status_data["rule_id"]
     assert rule_id is not None
 
-    # 2. Re-upload identical PDF -> returns cached response immediately
+    # 2. Re-upload identical PDF -> the admin gets the cached (still pending) translation immediately
     cached_resp = client.post(
         "/api/translate",
+        headers=headers,
         files={"file": ("tm_rules_copy.pdf", pdf_bytes, "application/pdf")},
         data={"provider": "google", "game_name": "Duplicate"},
     )
@@ -276,9 +277,22 @@ def test_translate_cache_and_rules_moderation_flow(
     assert cached_json["job_id"] == f"cached-{rule_id}"
     assert cached_json["rule_id"] == rule_id
     assert cached_json["rule"]["game_name"] == "Chinh Phục Sao Hỏa"
+    pending_slug = cached_json["rule"]["slug"]
+    assert pending_slug == "chinh-phuc-sao-hoa"
+    # Unreviewed: URLs carry the file-hash key; without it the rule stays hidden
+    assert cached_json["rule"]["preview_url"].startswith(f"/api/rules/{pending_slug}/preview?key=")
+    keyed = client.get(cached_json["rule"]["preview_url"])
+    assert keyed.status_code == 200 and keyed.headers["cache-control"] == "private, no-store"
+    assert client.get(f"/api/rules/{pending_slug}/preview?key=deadbeef").status_code == 404
 
     # 3. Pending rule is NOT in public search yet
     assert client.get("/api/rules/search?q=sao hoa").json()["items"] == []
+    # ...and cannot be opened by guessing its id (404, same as a missing rule) — only the admin can
+    for sub in ("preview", "download", "cover", "page/1"):
+        assert client.get(f"/api/rules/{pending_slug}/{sub}").status_code == 404
+        assert client.get(f"/api/rules/{rule_id}/{sub}").status_code == 404  # numeric ids are not URLs
+    admin_prev = client.get(f"/api/rules/{pending_slug}/preview", headers=headers)
+    assert admin_prev.status_code == 200 and admin_prev.content.startswith(b"%PDF")
 
     # Pending rule IS in admin list & stats
     pending_list = client.get("/api/admin/rules?status=pending", headers=headers).json()["items"]
@@ -307,16 +321,32 @@ def test_translate_cache_and_rules_moderation_flow(
 
     search_fuzzy = client.get("/api/rules/search?q=terrafrming").json()["items"]
     assert len(search_fuzzy) == 1
-    assert search_fuzzy[0]["preview_url"] == f"/api/rules/{rule_id}/preview"
-    assert search_fuzzy[0]["download_url"] == f"/api/rules/{rule_id}/download"
+    # Renamed while still pending -> the public slug follows the final name
+    slug = search_fuzzy[0]["slug"]
+    assert slug == "chinh-phuc-sao-hoa-terraforming-mars"
+    assert search_fuzzy[0]["preview_url"] == f"/api/rules/{slug}/preview"
+    assert search_fuzzy[0]["download_url"] == f"/api/rules/{slug}/download"
+    assert client.get(f"/api/rules/{pending_slug}/preview").status_code == 404
+
+    # Anyone re-uploading the same PDF now gets the approved translation for free
+    again = client.post(
+        "/api/translate",
+        files={"file": ("again.pdf", pdf_bytes, "application/pdf")},
+        data={"provider": "google"},
+    ).json()
+    assert again["cached"] is True and again["rule"]["slug"] == slug
+
+    # A later rename of an approved rule keeps its URL (shared links keep working)
+    client.patch(f"/api/admin/rules/{rule_id}", headers=headers, json={"game_name": "Terraforming Mars VN"})
+    assert client.get("/api/rules/search?q=terraforming").json()["items"][0]["slug"] == slug
 
     # 6. Preview & download endpoints return PDF
-    prev = client.get(f"/api/rules/{rule_id}/preview")
+    prev = client.get(f"/api/rules/{slug}/preview")
     assert prev.status_code == 200
     assert prev.headers["content-type"] == "application/pdf"
     assert prev.content.startswith(b"%PDF")
 
-    dl = client.get(f"/api/rules/{rule_id}/download")
+    dl = client.get(f"/api/rules/{slug}/download")
     assert dl.status_code == 200
     assert dl.headers["content-type"] == "application/pdf"
     assert "tm_rules_vi.pdf" in dl.headers.get("content-disposition", "")
@@ -628,3 +658,196 @@ def test_passcode_header_no_longer_grants_admin(isolated_env) -> None:
     client: TestClient = isolated_env["client"]
     resp = client.get("/api/admin/stats", headers={"X-Admin-Passcode": "testpass2026"})
     assert resp.status_code == 401
+
+
+def test_multi_game_order_is_one_order_and_all_or_nothing(isolated_env) -> None:
+    client: TestClient = isolated_env["client"]
+    headers = isolated_env["headers"]
+
+    def make(name: str, stock: int, price: int) -> int:
+        res = client.post(
+            "/api/games",
+            headers=headers,
+            json={"name": name, "price": price, "import_price": price // 2, "stock": stock},
+        )
+        return res.json()["id"]
+
+    a, b = make("Azul", 3, 600000), make("Root", 1, 1200000)
+
+    # Root has only 1 left -> whole order rejected, Azul stock untouched
+    bad = client.post(
+        "/api/orders",
+        headers=headers,
+        json={
+            "buyer_name": "Chị B",
+            "items": [{"game_id": a, "quantity": 1}, {"game_id": b, "quantity": 2}],
+        },
+    )
+    assert bad.status_code == 400
+    assert "Root" in bad.json()["detail"]
+    stocks = {g["id"]: g["stock"] for g in client.get("/api/games").json()["items"]}
+    assert stocks == {a: 3, b: 1}
+
+    ok = client.post(
+        "/api/orders",
+        headers=headers,
+        json={
+            "buyer_name": "Chị B",
+            "buyer_contact": "fb.com/chib",
+            "note": "Ship COD",
+            "items": [
+                {"game_id": a, "quantity": 2, "sale_price": 550000},
+                {"game_id": b, "quantity": 1},
+            ],
+        },
+    )
+    assert ok.status_code == 200
+    data = ok.json()
+    assert data["order_code"].startswith("DH")
+    assert len(data["items"]) == 2
+    assert data["total_revenue"] == 2 * 550000 + 1200000
+    assert data["total_profit"] == 2 * (550000 - 300000) + (1200000 - 600000)
+
+    lines = client.get("/api/orders", headers=headers).json()["items"]
+    assert {line["order_code"] for line in lines} == {data["order_code"]}
+    assert all(line["buyer_name"] == "Chị B" and line["note"] == "Ship COD" for line in lines)
+
+    stocks = {g["id"]: g["stock"] for g in client.get("/api/games").json()["items"]}
+    assert stocks == {a: 1, b: 0}
+
+    stats = client.get("/api/admin/stats", headers=headers).json()
+    assert stats["total_orders"] == 1
+
+    assert client.post("/api/orders", headers=headers, json={"buyer_name": "X"}).status_code == 422
+
+
+def test_orders_create_and_reuse_customers_by_phone(isolated_env) -> None:
+    client: TestClient = isolated_env["client"]
+    headers = isolated_env["headers"]
+    gid = client.post(
+        "/api/games", headers=headers, json={"name": "Azul", "price": 500000, "import_price": 300000, "stock": 5}
+    ).json()["id"]
+
+    def buy(customer: dict, qty: int = 1):
+        return client.post(
+            "/api/orders",
+            headers=headers,
+            json={"customer": customer, "items": [{"game_id": gid, "quantity": qty}]},
+        )
+
+    assert buy({"name": "Lan", "phone": "12"}).status_code == 422  # too short
+
+    first = buy({"name": "Lan", "phone": "+84 901 234 567", "address": "Q1"})
+    assert first.status_code == 200
+    # Same phone typed differently -> same customer; empty optional fields don't wipe old ones
+    second = buy({"name": "Lan Nguyễn", "phone": "0901.234.567", "facebook_url": "fb.com/lan"}, qty=2)
+    assert second.status_code == 200
+    buy({"name": "Minh", "phone": "0988000111"})
+
+    customers = client.get("/api/customers", headers=headers).json()["items"]
+    assert len(customers) == 2
+    lan = next(c for c in customers if c["phone"] == "0901234567")
+    assert lan["name"] == "Lan Nguyễn"
+    assert lan["display_name"] == "Lan Nguyễn 567"
+    assert lan["address"] == "Q1" and lan["facebook_url"] == "fb.com/lan"
+    assert lan["order_count"] == 2 and lan["games_bought"] == 3
+    assert lan["total_spent"] == 1500000
+
+    lines = client.get("/api/orders", headers=headers).json()["items"]
+    assert {line["customer_phone"] for line in lines} == {"0901234567", "0988000111"}
+    assert all(line["customer_id"] for line in lines)
+
+    assert client.get("/api/customers").status_code == 401
+
+
+def test_customer_admin_membership_edit_and_delete(isolated_env) -> None:
+    client: TestClient = isolated_env["client"]
+    headers = isolated_env["headers"]
+
+    created = client.post(
+        "/api/customers",
+        headers=headers,
+        json={"name": " Hoa  Trần ", "phone": "0912 345 678", "is_member": True, "note": "VIP"},
+    )
+    assert created.status_code == 200
+    hoa = created.json()
+    assert hoa["name"] == "Hoa Trần" and hoa["display_name"] == "Hoa Trần 678"
+    assert hoa["is_member"] is True and hoa["member_since"]
+    assert hoa["order_count"] == 0 and hoa["total_spent"] == 0
+
+    dup = client.post("/api/customers", headers=headers, json={"name": "X", "phone": "+84912345678"})
+    assert dup.status_code == 409
+
+    gid = client.post(
+        "/api/games", headers=headers, json={"name": "Azul", "price": 500000, "stock": 3}
+    ).json()["id"]
+    client.post(
+        "/api/orders",
+        headers=headers,
+        json={"customer": {"name": "Hoa Trần", "phone": "0912345678"}, "items": [{"game_id": gid}]},
+    )
+
+    # Leaving membership clears member_since; renaming updates the order snapshot too
+    upd = client.put(
+        f"/api/customers/{hoa['id']}", headers=headers, json={"is_member": False, "name": "Hoa T"}
+    )
+    assert upd.status_code == 200
+    assert upd.json()["is_member"] is False and upd.json()["member_since"] is None
+    assert upd.json()["order_count"] == 1 and upd.json()["total_spent"] == 500000
+    assert client.get("/api/orders", headers=headers).json()["items"][0]["buyer_name"] == "Hoa T"
+
+    other = client.post("/api/customers", headers=headers, json={"name": "Nam", "phone": "0987654321"}).json()
+    assert client.put(
+        f"/api/customers/{other['id']}", headers=headers, json={"phone": "0912345678"}
+    ).status_code == 409
+
+    # Customers with orders cannot be deleted; others can
+    assert client.delete(f"/api/customers/{hoa['id']}", headers=headers).status_code == 400
+    assert client.delete(f"/api/customers/{other['id']}", headers=headers).status_code == 200
+    assert client.put("/api/customers/9999", headers=headers, json={"name": "x"}).status_code == 404
+
+
+def test_member_prices_are_per_game_and_private(isolated_env) -> None:
+    client: TestClient = isolated_env["client"]
+    headers = isolated_env["headers"]
+
+    a = client.post(
+        "/api/games",
+        headers=headers,
+        json={"name": "Azul", "price": 600000, "import_price": 400000, "stock": 2, "member_price": 540000},
+    ).json()
+    b = client.post("/api/games", headers=headers, json={"name": "Root", "price": 1200000, "stock": 1}).json()
+    assert a["member_price"] == 540000 and b["member_price"] is None
+
+    # Public visitors never see cost or member prices
+    public = client.get("/api/games").json()["items"]
+    assert all("import_price" not in g and "member_price" not in g for g in public)
+    admin = {g["id"]: g for g in client.get("/api/games", headers=headers).json()["items"]}
+    assert admin[a["id"]]["import_price"] == 400000
+
+    res = client.put(
+        "/api/games/member-prices",
+        headers=headers,
+        json={"items": [{"game_id": a["id"], "member_price": None}, {"game_id": b["id"], "member_price": 1000000}]},
+    )
+    assert res.status_code == 200 and res.json()["updated"] == 2
+    admin = {g["id"]: g for g in client.get("/api/games", headers=headers).json()["items"]}
+    assert admin[a["id"]]["member_price"] is None
+    assert admin[b["id"]]["member_price"] == 1000000
+
+    # Unknown game -> nothing is changed
+    bad = client.put(
+        "/api/games/member-prices",
+        headers=headers,
+        json={"items": [{"game_id": b["id"], "member_price": 1}, {"game_id": 9999, "member_price": 1}]},
+    )
+    assert bad.status_code == 404
+    assert {g["id"]: g for g in client.get("/api/games", headers=headers).json()["items"]}[b["id"]][
+        "member_price"
+    ] == 1000000
+
+    # Single-game edit can clear it too
+    client.put(f"/api/games/{b['id']}", headers=headers, json={"member_price": None})
+    admin = {g["id"]: g for g in client.get("/api/games", headers=headers).json()["items"]}
+    assert admin[b["id"]]["member_price"] is None
+    assert client.put("/api/games/member-prices", json={"items": []}).status_code == 401

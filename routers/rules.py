@@ -3,29 +3,43 @@
 from __future__ import annotations
 
 import difflib
+import hmac
+import os
 import sqlite3
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from database import BASE_DIR, get_connection, normalize_text, utc_now_iso
-from routers.inventory import require_admin
+from database import BASE_DIR, get_connection, normalize_text, unique_rule_slug, utc_now_iso
+from routers.inventory import is_admin_authorization, require_admin
+import pymupdf
 from translator.cover import extract_cover
 from translator.pdf_pages import render_page_jpeg
 
 COVERS_DIR = BASE_DIR / "covers"
+# Regenerable files (rendered pages, cover thumbnails): safe to delete, never synced.
+CACHE_DIR = BASE_DIR / "cache"
+COVER_THUMB_WIDTH = 480  # rule cards show covers ~260-350 px wide
+PAGE_WIDTHS = (600, 900, 1200, 1400, 1800)  # page images are rendered (and cached) at these widths only
 
 router = APIRouter(prefix="/api", tags=["rules"])
 
 
-def rule_row_to_dict(row: sqlite3.Row) -> dict:
-    """Convert a translated_rules row into public API dictionary."""
+def rule_row_to_dict(row: sqlite3.Row, with_access_key: bool = False) -> dict:
+    """Convert a translated_rules row into public API dictionary.
+
+    ``with_access_key``: for someone who just uploaded this exact PDF — unreviewed rulebooks then
+    get ``?key=<file hash>`` URLs, which only the holder of the original file can know.
+    """
     rule_id = row["id"]
+    slug = row["slug"] if "slug" in row.keys() and row["slug"] else str(rule_id)
+    key = f"?key={row['file_hash']}" if with_access_key and row["status"] != "approved" else ""
     return {
         "id": rule_id,
+        "slug": slug,
         "game_name": row["game_name"],
         "status": row["status"],
         "file_hash": row["file_hash"],
@@ -35,9 +49,9 @@ def rule_row_to_dict(row: sqlite3.Row) -> dict:
         "page_count": row["page_count"],
         "created_at": row["created_at"],
         "reviewed_at": row["reviewed_at"],
-        "preview_url": f"/api/rules/{rule_id}/preview",
-        "download_url": f"/api/rules/{rule_id}/download",
-        "cover_url": f"/api/rules/{rule_id}/cover",
+        "preview_url": f"/api/rules/{slug}/preview{key}",
+        "download_url": f"/api/rules/{slug}/download{key}",
+        "cover_url": f"/api/rules/{slug}/cover{key}",
     }
 
 
@@ -113,17 +127,61 @@ def search_rules(q: str = Query(default="")) -> dict:
         conn.close()
 
 
-def _get_rule_output_path(rule_id: int) -> tuple[sqlite3.Row, Path]:
+def _get_visible_rule(slug: str, authorization: str | None, key: str | None = None) -> sqlite3.Row:
+    """A rulebook the caller may see: approved ones for everybody, any status for the admin
+    or for whoever presents the file hash of the original PDF as ``key``.
+
+    Unreviewed (pending / rejected) translations answer 404 to the public, exactly like a
+    missing id, so they cannot be found by counting ids.
+    """
     conn = get_connection()
     try:
-        row = conn.execute(
-            "SELECT * FROM translated_rules WHERE id = ?", (rule_id,)
-        ).fetchone()
+        row = conn.execute("SELECT * FROM translated_rules WHERE slug = ?", (slug,)).fetchone()
     finally:
         conn.close()
-
-    if not row:
+    allowed = row is not None and (
+        row["status"] == "approved"
+        or bool(key and hmac.compare_digest(key, row["file_hash"]))
+        or is_admin_authorization(authorization)
+    )
+    if not allowed:
         raise HTTPException(status_code=404, detail="Không tìm thấy bản dịch luật chơi.")
+    return row
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+def _cover_thumbnail(cover: Path, file_hash: str) -> Path:
+    """Small JPEG of the cover for the rule cards (the full cover is ~5x bigger)."""
+    target = CACHE_DIR / "covers" / f"{file_hash[:32]}_w{COVER_THUMB_WIDTH}.jpg"
+    if target.exists():
+        return target
+    try:
+        pix = pymupdf.Pixmap(str(cover))
+        if pix.width <= COVER_THUMB_WIDTH:
+            return cover
+        height = max(1, round(pix.height * COVER_THUMB_WIDTH / pix.width))
+        small = pymupdf.Pixmap(pix, COVER_THUMB_WIDTH, height, None)
+        _write_atomic(target, small.tobytes("jpg", jpg_quality=78))
+        return target
+    except Exception:
+        return cover  # thumbnails are an optimisation; the full cover always works
+
+
+def _cache_header(row: sqlite3.Row, max_age: int) -> str:
+    # Unreviewed rulebooks are only ever served to the admin: never let a shared cache keep them.
+    return f"public, max-age={max_age}" if row["status"] == "approved" else "private, no-store"
+
+
+def _get_rule_output_path(
+    slug: str, authorization: str | None = None, key: str | None = None
+) -> tuple[sqlite3.Row, Path]:
+    row = _get_visible_rule(slug, authorization, key)
     output_path = Path(row["output_path"])
     if not output_path.exists():
         # Fallback for DB rows migrated from another machine (e.g. macOS -> Linux).
@@ -135,55 +193,71 @@ def _get_rule_output_path(rule_id: int) -> tuple[sqlite3.Row, Path]:
     return row, output_path
 
 
-@router.get("/rules/{rule_id}/preview")
-def preview_rule(rule_id: int) -> FileResponse:
-    _, output_path = _get_rule_output_path(rule_id)
-    return FileResponse(path=str(output_path), media_type="application/pdf")
-
-
-@router.get("/rules/{rule_id}/page/{page_number}")
-def rule_page_image(rule_id: int, page_number: int, w: int = Query(default=1400)) -> Response:
-    """One translated page as a JPEG, for phones where iframes cannot scroll PDFs."""
-    _, output_path = _get_rule_output_path(rule_id)
-    data = render_page_jpeg(output_path, page_number, w)
-    if data is None:
-        raise HTTPException(status_code=404, detail="Không có trang này.")
-    return Response(
-        content=data,
-        media_type="image/jpeg",
-        headers={"Cache-Control": "public, max-age=3600"},
+@router.get("/rules/{slug}/preview")
+def preview_rule(
+    slug: str, key: str | None = Query(default=None), authorization: str | None = Header(default=None)
+) -> FileResponse:
+    row, output_path = _get_rule_output_path(slug, authorization, key)
+    return FileResponse(
+        path=str(output_path),
+        media_type="application/pdf",
+        headers={"Cache-Control": _cache_header(row, 86400)},
     )
 
 
-@router.get("/rules/{rule_id}/cover")
-def rule_cover(rule_id: int) -> FileResponse:
-    conn = get_connection()
-    try:
-        row = conn.execute(
-            "SELECT * FROM translated_rules WHERE id = ?", (rule_id,)
-        ).fetchone()
-    finally:
-        conn.close()
-    if not row:
-        raise HTTPException(status_code=404, detail="Không tìm thấy bản dịch luật chơi.")
+@router.get("/rules/{slug}/page/{page_number}")
+def rule_page_image(
+    slug: str,
+    page_number: int,
+    w: int = Query(default=1400),
+    key: str | None = Query(default=None),
+    authorization: str | None = Header(default=None),
+) -> Response:
+    """One translated page as a JPEG, for phones where iframes cannot scroll PDFs.
+
+    Rendered once per (rulebook, page, width) and kept on disk; later requests are a file read.
+    """
+    row, output_path = _get_rule_output_path(slug, authorization, key)
+    width = next((x for x in PAGE_WIDTHS if x >= w), PAGE_WIDTHS[-1])
+    cached = CACHE_DIR / "pages" / f"{row['file_hash'][:32]}_p{page_number}_w{width}.jpg"
+    if not cached.exists():
+        data = render_page_jpeg(output_path, page_number, width)
+        if data is None:
+            raise HTTPException(status_code=404, detail="Không có trang này.")
+        _write_atomic(cached, data)
+    return FileResponse(
+        path=str(cached),
+        media_type="image/jpeg",
+        headers={"Cache-Control": _cache_header(row, 86400)},
+    )
+
+
+@router.get("/rules/{slug}/cover")
+def rule_cover(
+    slug: str, key: str | None = Query(default=None), authorization: str | None = Header(default=None)
+) -> FileResponse:
+    row = _get_visible_rule(slug, authorization, key)
     cover = ensure_cover(row["file_hash"], row["input_path"], row["output_path"])
     if not cover:
         raise HTTPException(status_code=404, detail="Không có ảnh bìa.")
     return FileResponse(
-        path=str(cover),
+        path=str(_cover_thumbnail(cover, row["file_hash"])),
         media_type="image/jpeg",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": _cache_header(row, 86400)},
     )
 
 
-@router.get("/rules/{rule_id}/download")
-def download_rule(rule_id: int) -> FileResponse:
-    row, output_path = _get_rule_output_path(rule_id)
+@router.get("/rules/{slug}/download")
+def download_rule(
+    slug: str, key: str | None = Query(default=None), authorization: str | None = Header(default=None)
+) -> FileResponse:
+    row, output_path = _get_rule_output_path(slug, authorization, key)
     stem = Path(row["original_filename"]).stem
     return FileResponse(
         path=str(output_path),
         media_type="application/pdf",
         filename=f"{stem}_vi.pdf",
+        headers={"Cache-Control": _cache_header(row, 86400)},
     )
 
 
@@ -224,6 +298,10 @@ def update_admin_rule(rule_id: int, payload: RulePatch) -> dict:
                 raise HTTPException(status_code=400, detail="Tên game không được để trống.")
             updates["game_name"] = cleaned
             updates["normalized_name"] = normalize_text(cleaned)
+            if existing["status"] != "approved":
+                # Not public yet, so the URL can still follow the (corrected) name. Once approved
+                # the slug stays fixed so shared links keep working.
+                updates["slug"] = unique_rule_slug(conn, cleaned, exclude_id=rule_id)
 
         if payload.status is not None:
             updates["status"] = payload.status

@@ -1,6 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  GameCombobox,
+  MoneyInput,
+  SuggestInput,
+  customerDisplayName,
+  normalizePhone,
+  normalizeSearch,
+} from '../components/AdminInputs';
+import {
+  TOKEN_STORAGE_KEY,
+  apiRequest,
+  formatCurrency,
+  formatDate,
+  formatDay,
+  type Customer,
+  type GameCondition,
+  type OrderItem,
+} from './admin/shared';
+import CustomersTab from './admin/CustomersTab';
 
-const TOKEN_STORAGE_KEY = 'nambun_admin_token';
 
 async function sha256Hex(message: string): Promise<string> {
   if (typeof window !== 'undefined' && window.crypto?.subtle) {
@@ -77,7 +95,6 @@ interface AdminStats {
   pending_rules_count: number;
 }
 
-type GameCondition = 'new' | 'used';
 
 interface Game {
   id: number;
@@ -97,6 +114,7 @@ interface Game {
   bgg_weight: number | null;
   incoming?: boolean;
   incoming_eta?: string;
+  member_price?: number | null;
 }
 
 interface GameFormState {
@@ -116,6 +134,7 @@ interface GameFormState {
   bgg_weight: string;
   incoming: boolean;
   incoming_eta: string;
+  member_price: string;
 }
 
 interface InventoryImportItem {
@@ -128,25 +147,42 @@ interface InventoryImportItem {
   created_at?: string;
 }
 
-interface OrderItem {
-  id: number;
-  game_id: number;
-  game_name: string;
-  game_condition?: GameCondition;
+/** Order lines bought together (same order_code); legacy single-game rows are their own group. */
+interface OrderGroup {
+  code: string;
   buyer_name: string;
   buyer_contact: string;
-  quantity: number;
-  sale_price: number;
-  cost_price: number;
-  profit: number;
+  phone: string;
+  facebook_url: string;
+  address: string;
   note: string;
   created_at: string;
+  lines: OrderItem[];
+  units: number;
+  revenue: number;
+  profit: number;
 }
+
+interface OrderLineDraft {
+  key: number;
+  gameId: string;
+  quantity: string;
+  salePrice: string;
+}
+
+let orderLineSeq = 0;
+const newOrderLine = (): OrderLineDraft => ({
+  key: ++orderLineSeq,
+  gameId: '',
+  quantity: '1',
+  salePrice: '',
+});
 
 type RuleStatusFilter = 'pending' | 'approved' | 'all';
 
 interface RuleItem {
   id: number;
+  slug: string;
   game_name: string;
   original_filename?: string;
   filename?: string;
@@ -188,30 +224,11 @@ interface BggThingDetail {
   bgg_weight: number | null;
 }
 
-type AdminTab = 'inventory' | 'orders' | 'rules' | 'settings' | 'showcase';
+type AdminTab = 'inventory' | 'orders' | 'customers' | 'rules' | 'settings' | 'showcase';
 
 const SHOWCASE_MAX = 4;
 
 // --- Helpers ---
-
-function formatCurrency(value: number | null | undefined): string {
-  const num = Number(value ?? 0);
-  if (Number.isNaN(num)) return '0 ₫';
-  return `${num.toLocaleString('vi-VN')} ₫`;
-}
-
-function formatDate(value?: string): string {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 function slugify(text: string): string {
   return text
@@ -240,45 +257,8 @@ const EMPTY_GAME_FORM: GameFormState = {
   bgg_weight: '',
   incoming: false,
   incoming_eta: '',
+  member_price: '',
 };
-
-async function apiRequest<T>(
-  url: string,
-  options: RequestInit = {},
-  tokenOverride?: string
-): Promise<T> {
-  const headers = new Headers(options.headers);
-  if (!headers.has('Content-Type') && options.body) {
-    headers.set('Content-Type', 'application/json');
-  }
-  const activeToken = tokenOverride ?? sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? '';
-  if (activeToken) {
-    headers.set('Authorization', `Bearer ${activeToken}`);
-  }
-
-  const res = await fetch(url, {
-    ...options,
-    headers,
-  });
-
-  if (!res.ok) {
-    let message = `Lỗi ${res.status}`;
-    try {
-      const data = (await res.json()) as { detail?: string; message?: string; error?: string };
-      message = data.detail || data.message || data.error || message;
-    } catch {
-      // ignore non-json error body
-    }
-    const err = new Error(message) as Error & { status?: number };
-    err.status = res.status;
-    throw err;
-  }
-
-  if (res.status === 204) {
-    return {} as T;
-  }
-  return (await res.json()) as T;
-}
 
 // --- Component ---
 
@@ -338,12 +318,19 @@ export default function AdminPage() {
   const [importNote, setImportNote] = useState('');
 
   // Tab 2: New Order Form
-  const [orderGameId, setOrderGameId] = useState<string>('');
+  const [customers, setCustomers] = useState<Customer[]>([]);
   const [buyerName, setBuyerName] = useState('');
-  const [buyerContact, setBuyerContact] = useState('');
-  const [orderQuantity, setOrderQuantity] = useState('1');
-  const [orderSalePrice, setOrderSalePrice] = useState('');
+  const [buyerPhone, setBuyerPhone] = useState('');
+  const [buyerFacebook, setBuyerFacebook] = useState('');
+  const [buyerAddress, setBuyerAddress] = useState('');
+  const [orderLines, setOrderLines] = useState<OrderLineDraft[]>(() => [newOrderLine()]);
   const [orderNote, setOrderNote] = useState('');
+
+  // Tab 2: Order history filters
+  const [orderMonthFilter, setOrderMonthFilter] = useState<string>('all');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderConditionFilter, setOrderConditionFilter] = useState<'all' | GameCondition>('all');
+  const [orderSort, setOrderSort] = useState<'newest' | 'oldest' | 'revenue' | 'profit'>('newest');
 
   const showToast = useCallback((type: 'success' | 'error', text: string) => {
     setToast({ type, text });
@@ -373,7 +360,7 @@ export default function AdminPage() {
     async (currentRuleFilter: RuleStatusFilter) => {
       setIsLoadingData(true);
       try {
-        const [statsRes, gamesRes, importsRes, ordersRes, rulesRes, settingsRes] =
+        const [statsRes, gamesRes, importsRes, ordersRes, rulesRes, settingsRes, customersRes] =
           await Promise.all([
             apiRequest<AdminStats>('/api/admin/stats'),
             apiRequest<Game[] | { items: Game[] }>('/api/games'),
@@ -381,6 +368,7 @@ export default function AdminPage() {
             apiRequest<{ items: OrderItem[] }>('/api/orders'),
             apiRequest<{ items: RuleItem[] }>(`/api/admin/rules?status=${currentRuleFilter}`),
             apiRequest<ShopSettings>('/api/settings'),
+            apiRequest<{ items: Customer[] }>('/api/customers'),
           ]);
 
         setStats(statsRes);
@@ -390,6 +378,7 @@ export default function AdminPage() {
 
         setImports(importsRes.items ?? []);
         setOrders(ordersRes.items ?? []);
+        setCustomers(customersRes.items ?? []);
 
         const rulesList = rulesRes.items ?? [];
         setRules(rulesList);
@@ -602,8 +591,12 @@ export default function AdminPage() {
       category: game.category ?? '',
       players: game.players ?? '',
       playtime: game.playtime ?? '',
-      price: String(game.price ?? ''),
-      import_price: String(game.import_price ?? ''),
+      price: String(Math.round(Number(game.price ?? 0))),
+      import_price: String(Math.round(Number(game.import_price ?? 0))),
+      member_price:
+        game.member_price === null || game.member_price === undefined
+          ? ''
+          : String(Math.round(Number(game.member_price))),
       stock: String(game.stock ?? 0),
       image_url: game.image_url ?? '',
       description: game.description ?? '',
@@ -701,6 +694,7 @@ export default function AdminPage() {
       bgg_weight: gameForm.bgg_weight.trim() ? Number(gameForm.bgg_weight) : null,
       incoming: gameForm.incoming,
       incoming_eta: gameForm.incoming ? gameForm.incoming_eta.trim() : '',
+      member_price: gameForm.member_price === '' ? null : Number(gameForm.member_price),
     };
 
     setIsSubmitting(true);
@@ -744,7 +738,7 @@ export default function AdminPage() {
   const openImportModal = (game: Game) => {
     setImportTargetGame(game);
     setImportQuantity('1');
-    setImportUnitCost(String(game.import_price ?? 0));
+    setImportUnitCost(String(Math.round(Number(game.import_price ?? 0))));
     setImportNote('');
   };
 
@@ -783,53 +777,269 @@ export default function AdminPage() {
 
   const inStockGames = useMemo(() => games.filter((g) => g.stock > 0), [games]);
 
-  const handleSelectOrderGame = (idStr: string) => {
-    setOrderGameId(idStr);
-    const found = games.find((g) => String(g.id) === idStr);
-    if (found) {
-      setOrderSalePrice(String(found.price ?? 0));
+  const orderMonthKey = (value?: string) => {
+    if (!value) return '';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  };
+
+  const orderGroups = useMemo<OrderGroup[]>(() => {
+    const map = new Map<string, OrderGroup>();
+    for (const o of orders) {
+      const code = o.order_code || `#${o.id}`;
+      let g = map.get(code);
+      if (!g) {
+        g = {
+          code,
+          buyer_name: o.buyer_name,
+          buyer_contact: o.buyer_contact,
+          phone: o.customer_phone || normalizePhone(o.buyer_contact || ''),
+          facebook_url: o.customer_facebook_url || '',
+          address: o.customer_address || '',
+          note: o.note,
+          created_at: o.created_at,
+          lines: [],
+          units: 0,
+          revenue: 0,
+          profit: 0,
+        };
+        map.set(code, g);
+      }
+      g.lines.push(o);
+      g.units += Number(o.quantity);
+      g.revenue += Number(o.sale_price) * Number(o.quantity);
+      g.profit += Number(o.profit);
     }
+    for (const g of map.values()) g.lines.sort((x, y) => x.id - y.id);
+    return Array.from(map.values());
+  }, [orders]);
+
+  const orderMonths = useMemo(() => {
+    const keys = new Set<string>();
+    orderGroups.forEach((g) => {
+      const k = orderMonthKey(g.created_at);
+      if (k) keys.add(k);
+    });
+    return Array.from(keys).sort().reverse();
+  }, [orderGroups]);
+
+  const filteredOrders = useMemo(() => {
+    const q = normalizeSearch(orderSearch);
+    const list = orderGroups.filter((g) => {
+      if (orderMonthFilter !== 'all' && orderMonthKey(g.created_at) !== orderMonthFilter) return false;
+      if (
+        orderConditionFilter !== 'all' &&
+        !g.lines.some((l) => l.game_condition === orderConditionFilter)
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay = normalizeSearch(
+          [
+            g.buyer_name,
+            g.buyer_contact,
+            g.phone,
+            g.address,
+            g.note,
+            g.code,
+            ...g.lines.map((l) => l.game_name),
+          ]
+            .filter(Boolean)
+            .join(' '),
+        );
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    const timeOf = (g: OrderGroup) => new Date(g.created_at).getTime() || 0;
+    return list.sort((x, y) => {
+      if (orderSort === 'oldest') return timeOf(x) - timeOf(y);
+      if (orderSort === 'revenue') return y.revenue - x.revenue;
+      if (orderSort === 'profit') return y.profit - x.profit;
+      return timeOf(y) - timeOf(x);
+    });
+  }, [orderGroups, orderMonthFilter, orderConditionFilter, orderSearch, orderSort]);
+
+  const orderSummary = useMemo(
+    () =>
+      filteredOrders.reduce(
+        (acc, g) => ({
+          count: acc.count + 1,
+          units: acc.units + g.units,
+          revenue: acc.revenue + g.revenue,
+          profit: acc.profit + g.profit,
+        }),
+        { count: 0, units: 0, revenue: 0, profit: 0 },
+      ),
+    [filteredOrders],
+  );
+
+  const hasOrderFilter =
+    orderMonthFilter !== 'all' || orderConditionFilter !== 'all' || orderSearch.trim() !== '';
+
+  // --- New order draft (one buyer, many games) ---
+
+  const gameById = useMemo(() => new Map(games.map((g) => [String(g.id), g])), [games]);
+
+  const updateOrderLine = (key: number, patch: Partial<OrderLineDraft>) =>
+    setOrderLines((lines) => lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+
+  const handleSelectLineGame = (key: number, idStr: string) => {
+    updateOrderLine(key, { gameId: idStr, salePrice: priceFor(gameById.get(idStr)) });
+  };
+
+  const addOrderLine = () => setOrderLines((lines) => [...lines, newOrderLine()]);
+
+  const removeOrderLine = (key: number) =>
+    setOrderLines((lines) =>
+      lines.length > 1 ? lines.filter((l) => l.key !== key) : [newOrderLine()],
+    );
+
+  const orderDraft = useMemo(() => {
+    const filled = orderLines.filter((l) => l.gameId);
+    return {
+      filled,
+      units: filled.reduce((sum, l) => sum + (Number(l.quantity) || 0), 0),
+      total: filled.reduce(
+        (sum, l) => sum + (Number(l.salePrice) || 0) * (Number(l.quantity) || 0),
+        0,
+      ),
+    };
+  }, [orderLines]);
+
+  // --- Customer picker ---
+
+  const buyerPhoneDigits = normalizePhone(buyerPhone);
+  const buyerPhoneValid = buyerPhoneDigits.length >= 9 && buyerPhoneDigits.length <= 11;
+  const matchedCustomer = useMemo(
+    () => (buyerPhoneValid ? customers.find((c) => c.phone === buyerPhoneDigits) ?? null : null),
+    [customers, buyerPhoneDigits, buyerPhoneValid],
+  );
+
+  // Members pay the game's member price when one is set; everyone else pays the normal price.
+  const isMemberOrder = Boolean(matchedCustomer?.is_member);
+  const priceFor = (g?: Game) =>
+    g
+      ? String(
+          Math.round(Number(isMemberOrder && g.member_price != null ? g.member_price : (g.price ?? 0))),
+        )
+      : '';
+  const linesWithoutMemberPrice = isMemberOrder
+    ? orderLines.filter((l) => {
+        const g = gameById.get(l.gameId);
+        return g && g.member_price != null && l.salePrice !== priceFor(g);
+      }).length
+    : 0;
+  const applyMemberPrices = () =>
+    setOrderLines((lines) =>
+      lines.map((l) => {
+        const g = gameById.get(l.gameId);
+        return g && g.member_price != null ? { ...l, salePrice: priceFor(g) } : l;
+      }),
+    );
+
+  const customerOption = (c: Customer) => ({
+    id: c.id,
+    label: c.is_member ? `★ ${c.display_name}` : c.display_name,
+    hint:
+      c.order_count > 0
+        ? `${c.phone} · ${c.order_count} đơn · ${c.games_bought} game · ${formatCurrency(c.total_spent)} · lần cuối ${formatDay(c.last_order_at ?? undefined)}`
+        : `${c.phone} · chưa có đơn`,
+  });
+
+  const nameSuggestions = useMemo(() => {
+    const q = normalizeSearch(buyerName);
+    if (!q) return [];
+    return customers
+      .filter((c) => normalizeSearch(c.display_name).includes(q))
+      .slice(0, 8)
+      .map(customerOption);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customers, buyerName]);
+
+  const phoneSuggestions = useMemo(() => {
+    const digits = buyerPhone.replace(/\D/g, '');
+    if (digits.length < 3) return [];
+    const norm = normalizePhone(buyerPhone);
+    return customers
+      .filter((c) => c.phone.includes(digits) || c.phone.includes(norm))
+      .slice(0, 8)
+      .map(customerOption);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customers, buyerPhone]);
+
+  const pickCustomer = (id: number) => {
+    const c = customers.find((x) => x.id === id);
+    if (!c) return;
+    setBuyerName(c.name);
+    setBuyerPhone(c.phone);
+    setBuyerFacebook(c.facebook_url);
+    setBuyerAddress(c.address);
   };
 
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    const gameIdNum = Number(orderGameId);
-    const qty = Number(orderQuantity);
-    const salePrice = Number(orderSalePrice);
+    const { filled } = orderDraft;
 
-    if (!gameIdNum) {
-      showToast('error', 'Vui lòng chọn boardgame.');
-      return;
-    }
     if (!buyerName.trim()) {
-      showToast('error', 'Vui lòng nhập tên người mua.');
+      showToast('error', 'Vui lòng nhập tên khách hàng.');
       return;
     }
-    if (!qty || qty <= 0) {
-      showToast('error', 'Số lượng phải lớn hơn 0.');
+    if (!buyerPhoneValid) {
+      showToast('error', 'Số điện thoại không hợp lệ (cần 9–11 chữ số).');
       return;
+    }
+    if (filled.length === 0) {
+      showToast('error', 'Vui lòng chọn ít nhất 1 boardgame.');
+      return;
+    }
+    const wanted = new Map<string, number>();
+    for (const line of filled) {
+      const qty = Number(line.quantity);
+      if (!qty || qty <= 0) {
+        showToast('error', `Số lượng của ${gameById.get(line.gameId)?.name ?? 'game'} phải lớn hơn 0.`);
+        return;
+      }
+      wanted.set(line.gameId, (wanted.get(line.gameId) ?? 0) + qty);
+    }
+    for (const [gameId, qty] of wanted) {
+      const game = gameById.get(gameId);
+      if (game && qty > game.stock) {
+        showToast('error', `Không đủ tồn kho ${game.name} (còn ${game.stock}, cần ${qty}).`);
+        return;
+      }
     }
 
     setIsSubmitting(true);
     try {
-      await apiRequest('/api/orders', {
+      const res = await apiRequest<{ order_code: string }>('/api/orders', {
         method: 'POST',
         body: JSON.stringify({
-          game_id: gameIdNum,
-          buyer_name: buyerName.trim(),
-          buyer_contact: buyerContact.trim(),
-          quantity: qty,
-          sale_price: Number.isNaN(salePrice) ? 0 : salePrice,
+          customer: {
+            name: buyerName.trim(),
+            phone: buyerPhoneDigits,
+            facebook_url: buyerFacebook.trim(),
+            address: buyerAddress.trim(),
+          },
           note: orderNote.trim(),
+          items: filled.map((l) => ({
+            game_id: Number(l.gameId),
+            quantity: Number(l.quantity),
+            sale_price: Number(l.salePrice) || 0,
+          })),
         }),
       });
-      showToast('success', 'Đã ghi nhận đơn hàng và trừ tồn kho!');
-      setOrderGameId('');
+      showToast(
+        'success',
+        `Đã tạo đơn ${res.order_code} (${filled.length} game) và trừ tồn kho!`,
+      );
       setBuyerName('');
-      setBuyerContact('');
-      setOrderQuantity('1');
-      setOrderSalePrice('');
+      setBuyerPhone('');
+      setBuyerFacebook('');
+      setBuyerAddress('');
       setOrderNote('');
+      setOrderLines([newOrderLine()]);
       await loadAllData(ruleFilter);
     } catch (err) {
       showToast('error', (err as Error).message || 'Không thể tạo đơn hàng');
@@ -838,7 +1048,26 @@ export default function AdminPage() {
     }
   };
 
-  // --- Tab 3 Handlers: Rules Moderation ---
+  // --- Rules Moderation ---
+
+  // Unreviewed rulebooks are admin-only, so fetch the PDF with the admin session and open a blob URL
+  // (a plain link would not send the Authorization header).
+  const openRulePdf = async (slug: string) => {
+    const win = window.open('', '_blank'); // open synchronously so popup blockers allow it
+    try {
+      const res = await fetch(`/api/rules/${encodeURIComponent(slug)}/preview`, {
+        headers: { Authorization: `Bearer ${sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? ''}` },
+      });
+      if (!res.ok) throw new Error(res.status === 404 ? 'Không tìm thấy file PDF.' : `Lỗi ${res.status}`);
+      const url = URL.createObjectURL(await res.blob());
+      if (win) win.location.href = url;
+      else window.open(url, '_blank');
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      win?.close();
+      showToast('error', (err as Error).message || 'Không mở được PDF');
+    }
+  };
 
   const handleChangeRuleFilter = async (filter: RuleStatusFilter) => {
     setRuleFilter(filter);
@@ -1190,16 +1419,20 @@ export default function AdminPage() {
         <nav className="nb-no-scrollbar -mx-4 flex gap-4 overflow-x-auto px-5 py-1 sm:mx-0 sm:px-1 md:flex-wrap md:overflow-visible" role="tablist" aria-label="Tabs">
           {(
             [
-              { id: 'inventory', label: '1. Kho & Hàng hóa' },
-              { id: 'orders', label: '2. Đơn hàng (Ai mua)' },
+              { id: 'inventory', label: '1. Kho' },
+              { id: 'orders', label: '2. Đơn hàng' },
+              {
+                id: 'customers',
+                label: `3. Khách hàng & Hội viên (${customers.filter((c) => c.is_member).length}★)`,
+              },
               {
                 id: 'rules',
-                label: `3. Duyệt Luật Chơi${
+                label: `4. Duyệt Luật Chơi${
                   (stats?.pending_rules_count ?? 0) > 0 ? ` (${stats?.pending_rules_count})` : ''
                 }`,
               },
-              { id: 'settings', label: '4. Cài đặt tiệm' },
-              { id: 'showcase', label: `5. Kệ trưng bày (${showcaseIds.length}/${SHOWCASE_MAX})` },
+              { id: 'settings', label: '5. Cài đặt tiệm' },
+              { id: 'showcase', label: `6. Kệ trưng bày (${showcaseIds.length}/${SHOWCASE_MAX})` },
             ] as { id: AdminTab; label: string }[]
           ).map((tab) => {
             const active = activeTab === tab.id;
@@ -1242,7 +1475,7 @@ export default function AdminPage() {
 
           {/* Games Table */}
           <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
+            <div className="nb-table-scroll max-h-[70vh] overflow-auto">
               <table className="min-w-full divide-y divide-stone-200 text-sm">
                 <thead className="bg-stone-50 text-stone-600 font-semibold">
                   <tr>
@@ -1304,6 +1537,11 @@ export default function AdminPage() {
                         </td>
                         <td className="px-4 py-3 text-right font-semibold text-stone-900 whitespace-nowrap">
                           {formatCurrency(game.price)}
+                          {game.member_price != null && (
+                            <div className="text-xs font-medium text-amber-700">
+                              ★ HV {formatCurrency(game.member_price)}
+                            </div>
+                          )}
                         </td>
                         <td className="px-2.5 py-3 text-center whitespace-nowrap">
                           {game.incoming && (
@@ -1425,80 +1663,212 @@ export default function AdminPage() {
             <div className="bg-white rounded-2xl border border-stone-200 shadow-sm p-5">
               <h2 className="text-lg font-bold text-stone-900 mb-4">Ghi nhận khách mua</h2>
               <form onSubmit={handleCreateOrder} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Chọn boardgame còn hàng *
-                  </label>
-                  <select
-                    value={orderGameId}
-                    onChange={(e) => handleSelectOrderGame(e.target.value)}
-                    required
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      Tên khách hàng *
+                    </label>
+                    <SuggestInput
+                      value={buyerName}
+                      onValueChange={setBuyerName}
+                      suggestions={nameSuggestions}
+                      onPick={pickCustomer}
+                      suggestionsTitle="Khách đã từng mua"
+                      placeholder="Gõ tên để tìm khách cũ..."
+                      required
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      Số điện thoại *
+                    </label>
+                    <SuggestInput
+                      value={buyerPhone}
+                      onValueChange={setBuyerPhone}
+                      suggestions={matchedCustomer ? [] : phoneSuggestions}
+                      onPick={pickCustomer}
+                      suggestionsTitle="Khách có SĐT giống"
+                      type="tel"
+                      inputMode="tel"
+                      placeholder="VD: 0901234567"
+                      required
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                </div>
+
+                {buyerName.trim() && buyerPhoneValid && (
+                  <div
+                    className={`rounded-xl border px-3 py-2 text-xs ${
+                      matchedCustomer
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                        : 'border-sky-300 bg-sky-50 text-sky-900'
+                    }`}
                   >
-                    <option value="">-- Chọn boardgame --</option>
-                    {inStockGames.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name} ({g.condition === 'new' ? 'Mới' : 'Cũ'}) - Còn {g.stock} -{' '}
-                        {formatCurrency(g.price)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                    {matchedCustomer ? (
+                      <>
+                        <div>
+                          <b>
+                            {matchedCustomer.is_member ? '★ Hội viên' : 'Khách cũ'}:{' '}
+                            {matchedCustomer.display_name}
+                          </b>
+                          {matchedCustomer.order_count > 0
+                            ? ` — ${matchedCustomer.order_count} đơn, ${matchedCustomer.games_bought} game, ${formatCurrency(matchedCustomer.total_spent)}`
+                            : ' — chưa có đơn nào'}
+                        </div>
+                        {matchedCustomer.first_order_at && (
+                          <div>
+                            Mua từ {formatDay(matchedCustomer.first_order_at)} đến{' '}
+                            {formatDay(matchedCustomer.last_order_at ?? undefined)}
+                          </div>
+                        )}
+                        {matchedCustomer.name !== buyerName.trim().replace(/\s+/g, ' ') && (
+                          <div className="mt-0.5">
+                            Tên sẽ được cập nhật thành <b>{customerDisplayName(buyerName, buyerPhoneDigits)}</b>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div>
+                        <b>Khách mới</b> — sẽ lưu với mã{' '}
+                        <b>{customerDisplayName(buyerName, buyerPhoneDigits)}</b>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Tên người mua *
+                    Link Facebook
                   </label>
                   <input
-                    type="text"
-                    value={buyerName}
-                    onChange={(e) => setBuyerName(e.target.value)}
-                    placeholder="VD: Nguyễn Văn A"
-                    required
+                    type="url"
+                    value={buyerFacebook}
+                    onChange={(e) => setBuyerFacebook(e.target.value)}
+                    placeholder="https://facebook.com/..."
                     className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Liên hệ (Facebook / SĐT)
-                  </label>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Địa chỉ</label>
                   <input
                     type="text"
-                    value={buyerContact}
-                    onChange={(e) => setBuyerContact(e.target.value)}
-                    placeholder="Link FB hoặc số điện thoại"
+                    value={buyerAddress}
+                    onChange={(e) => setBuyerAddress(e.target.value)}
+                    placeholder="Số nhà, đường, quận/huyện, tỉnh/thành"
                     className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">
-                      Số lượng *
+                <div>
+                  <div className="flex items-baseline justify-between mb-1">
+                    <label className="block text-xs font-semibold text-stone-700">
+                      Game trong đơn *
                     </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={orderQuantity}
-                      onChange={(e) => setOrderQuantity(e.target.value)}
-                      required
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
-                    />
+                    <span className="text-xs text-stone-500">
+                      {orderDraft.filled.length} game · {orderDraft.units} bộ
+                    </span>
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">
-                      Giá bán / bộ (₫) *
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={orderSalePrice}
-                      onChange={(e) => setOrderSalePrice(e.target.value)}
-                      required
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
-                    />
+                  <div className="space-y-3">
+                    {orderLines.map((line, idx) => {
+                      const game = gameById.get(line.gameId);
+                      const takenElsewhere = new Set(
+                        orderLines.filter((l) => l.key !== line.key && l.gameId).map((l) => l.gameId),
+                      );
+                      const lineTotal = (Number(line.salePrice) || 0) * (Number(line.quantity) || 0);
+                      return (
+                        <div
+                          key={line.key}
+                          className="rounded-xl border border-stone-300 bg-stone-50 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-stone-600">Game {idx + 1}</span>
+                            {(orderLines.length > 1 || line.gameId) && (
+                              <button
+                                type="button"
+                                onClick={() => removeOrderLine(line.key)}
+                                className="text-xs font-semibold text-rose-600 hover:underline"
+                              >
+                                ✕ Bỏ game này
+                              </button>
+                            )}
+                          </div>
+                          <GameCombobox
+                            value={line.gameId}
+                            onChange={(id) => handleSelectLineGame(line.key, id)}
+                            placeholder="Gõ tên game để tìm..."
+                            emptyText="Không có game còn hàng khớp tên này."
+                            options={inStockGames
+                              .filter((g) => !takenElsewhere.has(String(g.id)))
+                              .map((g) => ({
+                                id: g.id,
+                                label: g.name,
+                                hint: `${g.condition === 'new' ? 'Mới' : 'Cũ'} · Còn ${g.stock} · ${formatCurrency(g.price)}`,
+                              }))}
+                          />
+                          <div className="grid grid-cols-[5rem_1fr] gap-2">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-stone-600 mb-0.5">
+                                SL
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={game?.stock}
+                                value={line.quantity}
+                                onChange={(e) => updateOrderLine(line.key, { quantity: e.target.value })}
+                                className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-stone-600 mb-0.5">
+                                Giá bán / bộ (₫)
+                              </label>
+                              <MoneyInput
+                                value={line.salePrice}
+                                onValueChange={(v) => updateOrderLine(line.key, { salePrice: v })}
+                                className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                              />
+                            </div>
+                          </div>
+                          {game && (
+                            <div className="flex justify-between text-xs text-stone-500">
+                              <span>Còn {game.stock} trong kho</span>
+                              <span>
+                                Thành tiền:{' '}
+                                <b className="text-stone-800">{formatCurrency(lineTotal)}</b>
+                              </span>
+                            </div>
+                          )}
+                          {game && (game.member_price != null || isMemberOrder) && (
+                            <div className="text-xs text-amber-700">
+                              {game.member_price != null
+                                ? `★ Giá hội viên ${formatCurrency(game.member_price)} · giá thường ${formatCurrency(game.price)}`
+                                : '★ Game này chưa có giá hội viên — đang tính giá thường'}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
+                  {linesWithoutMemberPrice > 0 && (
+                    <button
+                      type="button"
+                      onClick={applyMemberPrices}
+                      className="mt-3 w-full py-2 rounded-xl border border-amber-400 bg-amber-50 hover:bg-amber-100 text-sm font-semibold text-stone-800"
+                    >
+                      ★ Áp giá hội viên cho {linesWithoutMemberPrice} game
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={addOrderLine}
+                    className="mt-3 w-full py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-sm font-semibold text-stone-700"
+                  >
+                    + Thêm game
+                  </button>
                 </div>
 
                 <div>
@@ -1510,6 +1880,15 @@ export default function AdminPage() {
                     placeholder="Ship COD, giao trực tiếp..."
                     className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
+                </div>
+
+                <div className="flex items-baseline justify-between border-t border-stone-200 pt-3">
+                  <span className="text-sm font-semibold text-stone-700">
+                    Tổng đơn ({orderDraft.units} bộ)
+                  </span>
+                  <span className="text-lg font-bold text-stone-900">
+                    {formatCurrency(orderDraft.total)}
+                  </span>
                 </div>
 
                 <button
@@ -1529,8 +1908,97 @@ export default function AdminPage() {
               <div className="px-5 py-4 border-b border-stone-200 bg-stone-50/70 flex items-center justify-between">
                 <h2 className="text-base font-bold text-stone-900">Lịch sử đơn hàng</h2>
                 <span className="text-xs font-medium text-stone-500">
-                  Tổng: {orders.length} đơn
+                  {hasOrderFilter
+                    ? `Hiển thị ${filteredOrders.length} / ${orderGroups.length} đơn`
+                    : `Tổng: ${orderGroups.length} đơn`}
                 </span>
+              </div>
+              <div className="px-5 py-4 border-b border-stone-200 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Tháng</label>
+                    <select
+                      value={orderMonthFilter}
+                      onChange={(e) => setOrderMonthFilter(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    >
+                      <option value="all">Tất cả các tháng</option>
+                      {orderMonths.map((m) => {
+                        const [y, mo] = m.split('-');
+                        return (
+                          <option key={m} value={m}>
+                            Tháng {Number(mo)}/{y}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Tình trạng</label>
+                    <select
+                      value={orderConditionFilter}
+                      onChange={(e) => setOrderConditionFilter(e.target.value as 'all' | GameCondition)}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    >
+                      <option value="all">Tất cả</option>
+                      <option value="new">Mới</option>
+                      <option value="used">Cũ</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Sắp xếp</label>
+                    <select
+                      value={orderSort}
+                      onChange={(e) => setOrderSort(e.target.value as typeof orderSort)}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    >
+                      <option value="newest">Mới nhất trước</option>
+                      <option value="oldest">Cũ nhất trước</option>
+                      <option value="revenue">Tiền thu cao nhất</option>
+                      <option value="profit">Lợi nhuận cao nhất</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Tìm kiếm</label>
+                    <input
+                      type="text"
+                      value={orderSearch}
+                      onChange={(e) => setOrderSearch(e.target.value)}
+                      placeholder="Khách, SĐT, địa chỉ, tên game..."
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
+                  <span className="text-stone-600">
+                    Đơn: <b className="text-stone-900">{orderSummary.count}</b>
+                  </span>
+                  <span className="text-stone-600">
+                    Số bộ: <b className="text-stone-900">{orderSummary.units}</b>
+                  </span>
+                  <span className="text-stone-600">
+                    Doanh thu: <b className="text-stone-900">{formatCurrency(orderSummary.revenue)}</b>
+                  </span>
+                  <span className="text-stone-600">
+                    Lợi nhuận:{' '}
+                    <b className={orderSummary.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}>
+                      {formatCurrency(orderSummary.profit)}
+                    </b>
+                  </span>
+                  {hasOrderFilter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrderMonthFilter('all');
+                        setOrderConditionFilter('all');
+                        setOrderSearch('');
+                      }}
+                      className="ml-auto px-3 py-1 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold"
+                    >
+                      Xoá bộ lọc
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="min-w-full divide-y divide-stone-200 text-sm">
@@ -1545,53 +2013,82 @@ export default function AdminPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
-                    {orders.length === 0 ? (
+                    {filteredOrders.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="px-4 py-8 text-center text-stone-500">
-                          Chưa có đơn hàng nào được ghi nhận.
+                          {orders.length === 0
+                            ? 'Chưa có đơn hàng nào được ghi nhận.'
+                            : 'Không có đơn hàng nào khớp bộ lọc.'}
                         </td>
                       </tr>
                     ) : (
-                      orders.map((order) => {
-                        const revenue = Number(order.sale_price) * Number(order.quantity);
-                        return (
-                          <tr key={order.id} className="hover:bg-stone-50/70">
-                            <td className="px-4 py-3">
-                              <div className="font-semibold text-stone-900">{order.buyer_name}</div>
-                              <div className="text-xs text-stone-500">
-                                {order.buyer_contact || '—'}
-                              </div>
-                              {order.note && (
-                                <div className="text-xs text-stone-400 italic mt-0.5">
-                                  {order.note}
-                                </div>
+                      filteredOrders.map((group) => (
+                        <tr key={group.code} className="hover:bg-stone-50/70 align-top">
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-stone-900">
+                              {group.phone
+                                ? customerDisplayName(group.buyer_name, group.phone)
+                                : group.buyer_name}
+                            </div>
+                            <div className="text-xs text-stone-500">
+                              {group.phone || group.buyer_contact || '—'}
+                              {group.facebook_url && (
+                                <>
+                                  {' · '}
+                                  <a
+                                    href={group.facebook_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="underline hover:text-stone-800"
+                                  >
+                                    Facebook
+                                  </a>
+                                </>
                               )}
-                            </td>
-                            <td className="px-4 py-3">
-                              <div className="font-medium text-stone-800">{order.game_name}</div>
-                              {order.game_condition && (
-                                <span className="text-xs text-stone-500">
-                                  {order.game_condition === 'new' ? 'Mới' : 'Cũ'}
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3 text-center font-medium">{order.quantity}</td>
-                            <td className="px-4 py-3 text-right font-semibold text-stone-900">
-                              {formatCurrency(revenue)}
-                            </td>
-                            <td
-                              className={`px-4 py-3 text-right font-semibold ${
-                                Number(order.profit) >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                              }`}
-                            >
-                              {formatCurrency(order.profit)}
-                            </td>
-                            <td className="px-4 py-3 text-xs text-stone-500 whitespace-nowrap">
-                              {formatDate(order.created_at)}
-                            </td>
-                          </tr>
-                        );
-                      })
+                            </div>
+                            {group.address && (
+                              <div className="text-xs text-stone-500">{group.address}</div>
+                            )}
+                            {group.note && (
+                              <div className="text-xs text-stone-400 italic mt-0.5">{group.note}</div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <ul className="space-y-1">
+                              {group.lines.map((line) => (
+                                <li key={line.id}>
+                                  <span className="font-medium text-stone-800">{line.game_name}</span>
+                                  <span className="text-xs text-stone-500">
+                                    {' '}
+                                    ×{line.quantity}
+                                    {line.game_condition &&
+                                      ` · ${line.game_condition === 'new' ? 'Mới' : 'Cũ'}`}
+                                    {' · '}
+                                    {formatCurrency(line.sale_price)}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </td>
+                          <td className="px-4 py-3 text-center font-medium">{group.units}</td>
+                          <td className="px-4 py-3 text-right font-semibold text-stone-900">
+                            {formatCurrency(group.revenue)}
+                          </td>
+                          <td
+                            className={`px-4 py-3 text-right font-semibold ${
+                              group.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                            }`}
+                          >
+                            {formatCurrency(group.profit)}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-stone-500 whitespace-nowrap">
+                            <div>{formatDate(group.created_at)}</div>
+                            {!group.code.startsWith('#') && (
+                              <div className="font-mono text-stone-400">{group.code}</div>
+                            )}
+                          </td>
+                        </tr>
+                      ))
                     )}
                   </tbody>
                 </table>
@@ -1601,7 +2098,18 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* TAB 3: DUYỆT LUẬT CHƠI (/rules) */}
+      {/* TAB 3: KHÁCH HÀNG & HỘI VIÊN */}
+      {activeTab === 'customers' && (
+        <CustomersTab
+          customers={customers}
+          orders={orders}
+          games={games}
+          onChanged={() => loadAllData(ruleFilter)}
+          showToast={showToast}
+        />
+      )}
+
+      {/* TAB 4: DUYỆT LUẬT CHƠI (/rules) */}
       {activeTab === 'rules' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -1695,14 +2203,13 @@ export default function AdminPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <a
-                        href={`/api/rules/${rule.id}/preview`}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => openRulePdf(rule.slug)}
                         className="px-3.5 py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold transition-colors"
                       >
                         Xem PDF
-                      </a>
+                      </button>
 
                       {rule.status !== 'approved' && (
                         <button
@@ -2207,11 +2714,9 @@ export default function AdminPage() {
                   <label className="block text-xs font-semibold text-stone-700 mb-1">
                     Giá nhập (₫)
                   </label>
-                  <input
-                    type="number"
-                    min={0}
+                  <MoneyInput
                     value={gameForm.import_price}
-                    onChange={(e) => setGameForm((f) => ({ ...f, import_price: e.target.value }))}
+                    onValueChange={(v) => setGameForm((f) => ({ ...f, import_price: v }))}
                     className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
@@ -2220,12 +2725,22 @@ export default function AdminPage() {
                   <label className="block text-xs font-semibold text-stone-700 mb-1">
                     Giá bán (₫) *
                   </label>
-                  <input
-                    type="number"
-                    min={0}
+                  <MoneyInput
                     value={gameForm.price}
-                    onChange={(e) => setGameForm((f) => ({ ...f, price: e.target.value }))}
+                    onValueChange={(v) => setGameForm((f) => ({ ...f, price: v }))}
                     required
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Giá hội viên (₫)
+                  </label>
+                  <MoneyInput
+                    value={gameForm.member_price}
+                    onValueChange={(v) => setGameForm((f) => ({ ...f, member_price: v }))}
+                    placeholder="Để trống = không bán cho hội viên"
                     className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
@@ -2315,7 +2830,7 @@ export default function AdminPage() {
                     </label>
                     <input
                       type="number"
-                      step="0.1"
+                      step="any"
                       min={0}
                       max={10}
                       value={gameForm.bgg_rating}
@@ -2330,7 +2845,7 @@ export default function AdminPage() {
                     </label>
                     <input
                       type="number"
-                      step="0.1"
+                      step="any"
                       min={1}
                       max={5}
                       value={gameForm.bgg_weight}
@@ -2422,11 +2937,9 @@ export default function AdminPage() {
                 <label className="block text-xs font-semibold text-stone-700 mb-1">
                   Giá nhập mới / bộ (₫) *
                 </label>
-                <input
-                  type="number"
-                  min={0}
+                <MoneyInput
                   value={importUnitCost}
-                  onChange={(e) => setImportUnitCost(e.target.value)}
+                  onValueChange={setImportUnitCost}
                   required
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
                 />

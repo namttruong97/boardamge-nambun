@@ -23,8 +23,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from database import get_connection, init_db, normalize_text, utc_now_iso
-from routers import bgg, inventory, rules
+from http_cache import HttpCacheMiddleware
+from database import get_connection, init_db, normalize_text, unique_rule_slug, utc_now_iso
+from routers import bgg, inventory, members, rules
 from routers.inventory import client_ip, is_admin_authorization
 from routers.rules import ensure_cover, rule_row_to_dict
 from translator.pdf_pages import render_page_jpeg
@@ -150,9 +151,12 @@ if (FRONTEND_DIST_DIR / "audio").is_dir():
         name="frontend-audio",
     )
 
+app.add_middleware(HttpCacheMiddleware)
+
 app.include_router(inventory.router)
 app.include_router(rules.router)
 app.include_router(bgg.router)
+app.include_router(members.router)
 
 
 def _save_translated_rule(job: TranslationJob, page_count: int) -> int:
@@ -166,8 +170,8 @@ def _save_translated_rule(job: TranslationJob, page_count: int) -> int:
             INSERT INTO translated_rules (
                 game_name, normalized_name, status, file_hash,
                 original_filename, provider, input_path, output_path,
-                page_count, created_at, reviewed_at
-            ) VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, NULL)
+                page_count, created_at, reviewed_at, slug
+            ) VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, NULL, ?)
             """,
             (
                 resolved_name,
@@ -179,6 +183,7 @@ def _save_translated_rule(job: TranslationJob, page_count: int) -> int:
                 str(job.output_path),
                 page_count,
                 now,
+                unique_rule_slug(conn, resolved_name),
             ),
         )
         conn.commit()
@@ -380,7 +385,9 @@ async def start_translation(
                 "job_id": f"cached-{rule_id}",
                 "cached": True,
                 "rule_id": rule_id,
-                "rule": rule_row_to_dict(cached_row),
+                # Uploading the very same file proves you hold the original, so unreviewed
+                # translations come back with a file-hash access key in their URLs.
+                "rule": rule_row_to_dict(cached_row, with_access_key=True),
             }
 
     # Provider / key / model always come from the admin settings; any client-sent values are ignored.

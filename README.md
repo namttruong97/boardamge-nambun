@@ -132,6 +132,19 @@ Checklist:
 6. Set spending limits on your Gemini, OpenAI, and Anthropic accounts.
 7. Back up `data/` (the SQLite database) and `outputs/` (the translated PDFs) regularly.
 
+### Syncing data between your machine and the VPS
+
+`scripts/sync_data.py` runs on your own machine and syncs the database, cover images, and rulebook PDFs with the VPS over SSH. Put the `NAMBUN_VPS_*` settings from `.env.example` in your local `.env` first.
+
+```bash
+python scripts/sync_data.py --dry-run   # preview only, writes nothing
+python scripts/sync_data.py             # two-way merge, asks before writing
+python scripts/sync_data.py pull        # VPS overwrites local
+python scripts/sync_data.py push        # local overwrites VPS
+```
+
+The two-way merge keeps changes from both sides. Orders and stock imports from both are all kept, stock adds up both sides' sales and imports, and a field edited on both sides takes the newer edit. A row deleted on one side is only deleted if the other side did not change it. Files are only ever added, never overwritten or deleted. Both databases are backed up to `data/backups/` (locally and on the VPS) before anything is written, and the VPS app is stopped only while its database file is swapped. The merged result is saved as `data/sync/base.db`, which the next merge uses to tell what each side changed since.
+
 ## Running Tests
 
 ```bash
