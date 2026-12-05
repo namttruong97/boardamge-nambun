@@ -30,6 +30,8 @@ export interface Game {
   price: number;
   /** Only present for a logged-in member, and only on games offered to members. */
   member_price?: number | null;
+  /** Edition language: en (default) | zh | fr | de | it. */
+  language?: string | null;
   stock: number;
   /** On its way to the shop ("Đang về") — can be pre-ordered. */
   incoming?: boolean;
@@ -61,6 +63,18 @@ interface SelectedGameItem {
 export type { NavPath };
 
 type ConditionFilter = 'all' | 'new' | 'used';
+type LanguageFilter = 'all' | 'en' | 'zh' | 'fr' | 'de' | 'it';
+
+/** Edition languages: full name (Vietnamese) and the short code shown on cards. */
+const LANGUAGES: Record<Exclude<LanguageFilter, 'all'>, { name: string; code: string }> = {
+  en: { name: 'Tiếng Anh', code: 'EN' },
+  zh: { name: 'Tiếng Trung', code: 'CN' },
+  fr: { name: 'Tiếng Pháp', code: 'FR' },
+  de: { name: 'Tiếng Đức', code: 'DE' },
+  it: { name: 'Tiếng Ý', code: 'IT' },
+};
+const languageOf = (game: { language?: string | null }) =>
+  (game.language && game.language in LANGUAGES ? game.language : 'en') as Exclude<LanguageFilter, 'all'>;
 type AvailabilityFilter = 'all' | 'in_stock' | 'incoming';
 type PlayerFilter = 'all' | '1-2' | '3-4' | '5+';
 type PriceFilter = 'all' | 'under_500k' | '500k_1m' | 'over_1m';
@@ -72,6 +86,7 @@ const HOME_STATE_KEY = 'nambun_home_page_state';
 interface HomePageState {
   search: string;
   conditionFilter: ConditionFilter;
+  languageFilter: LanguageFilter;
   categoryFilter: CategoryFilter;
   playerFilter: PlayerFilter;
   priceFilter: PriceFilter;
@@ -84,6 +99,7 @@ interface HomePageState {
 const DEFAULT_HOME_STATE: HomePageState = {
   search: '',
   conditionFilter: 'all',
+  languageFilter: 'all',
   categoryFilter: 'all',
   playerFilter: 'all',
   priceFilter: 'all',
@@ -101,6 +117,10 @@ function loadHomePageState(): HomePageState {
     return {
       ...DEFAULT_HOME_STATE,
       ...parsed,
+      languageFilter:
+        parsed.languageFilter && (parsed.languageFilter === 'all' || parsed.languageFilter in LANGUAGES)
+          ? parsed.languageFilter
+          : 'all',
       rowsShown: typeof parsed.rowsShown === 'number' && parsed.rowsShown >= 4 ? parsed.rowsShown : 4,
       scrollY: typeof parsed.scrollY === 'number' && parsed.scrollY >= 0 ? parsed.scrollY : 0,
     };
@@ -267,7 +287,8 @@ function formatSelectionText(
   memberName?: string,
 ): string {
   const lines = items.map((item, idx) => {
-    const condLabel = item.game.condition === 'new' ? 'Mới' : 'Used';
+    const lang = languageOf(item.game);
+    const condLabel = `${item.game.condition === 'new' ? 'Mới' : 'Used'}${lang !== 'en' ? `, ${LANGUAGES[lang].name}` : ''}`;
     const preorder = item.game.incoming
       ? `, đặt trước${item.game.incoming_eta ? ` – dự kiến ${item.game.incoming_eta}` : ''}`
       : '';
@@ -357,6 +378,15 @@ function PixelCoverInner({ src, alt }: { src: string | null | undefined; alt: st
   );
 }
 
+/** Columns of the game grid at a viewport width — must match the grid's Tailwind breakpoints
+ * (grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5) so every row is filled. */
+function columnsForWidth(width: number): number {
+  if (width >= 1280) return 5;
+  if (width >= 1024) return 4;
+  if (width >= 768) return 3;
+  return 2;
+}
+
 /** A game can go in the bag when it's in stock or on its way (pre-order). */
 const canSelect = (game: Game) => game.stock > 0 || Boolean(game.incoming);
 
@@ -434,18 +464,16 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
   // Filters & sorting
   const [search, setSearch] = useState(initialHomeState.search);
   const [conditionFilter, setConditionFilter] = useState<ConditionFilter>(initialHomeState.conditionFilter);
+  const [languageFilter, setLanguageFilter] = useState<LanguageFilter>(initialHomeState.languageFilter);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(initialHomeState.categoryFilter);
   const [playerFilter, setPlayerFilter] = useState<PlayerFilter>(initialHomeState.playerFilter);
   const [priceFilter, setPriceFilter] = useState<PriceFilter>(initialHomeState.priceFilter);
   const [availability, setAvailability] = useState<AvailabilityFilter>(initialHomeState.availability);
   const [sortBy, setSortBy] = useState<SortOption>(initialHomeState.sortBy);
   const [filtersOpen, setFiltersOpen] = useState(false); // mobile only: filter rows are collapsed behind a toggle
-  const [colsPerRow, setColsPerRow] = useState<number>(() => {
-    if (typeof window === 'undefined') return 4;
-    if (window.innerWidth >= 1280) return 4;
-    if (window.innerWidth >= 768) return 3;
-    return 2;
-  });
+  const [colsPerRow, setColsPerRow] = useState<number>(() =>
+    typeof window === 'undefined' ? 5 : columnsForWidth(window.innerWidth),
+  );
   const [rowsShown, setRowsShown] = useState<number>(initialHomeState.rowsShown);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const filtersMountedRef = useRef(false);
@@ -455,7 +483,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
 
   useEffect(() => {
     const onResize = () => {
-      const next = window.innerWidth >= 1280 ? 4 : window.innerWidth >= 768 ? 3 : 2;
+      const next = columnsForWidth(window.innerWidth);
       setColsPerRow((prev) => (prev === next ? prev : next));
     };
     window.addEventListener('resize', onResize);
@@ -468,12 +496,13 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
       return;
     }
     setRowsShown(4);
-  }, [search, conditionFilter, categoryFilter, playerFilter, priceFilter, availability, sortBy]);
+  }, [search, conditionFilter, languageFilter, categoryFilter, playerFilter, priceFilter, availability, sortBy]);
 
   useEffect(() => {
     const nextState: HomePageState = {
       search,
       conditionFilter,
+      languageFilter,
       categoryFilter,
       playerFilter,
       priceFilter,
@@ -484,7 +513,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
     };
     latestStateRef.current = nextState;
     saveHomePageState(nextState);
-  }, [search, conditionFilter, categoryFilter, playerFilter, priceFilter, availability, sortBy, rowsShown]);
+  }, [search, conditionFilter, languageFilter, categoryFilter, playerFilter, priceFilter, availability, sortBy, rowsShown]);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -606,6 +635,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
     const q = normalizeSearch(search);
     const list = games.filter((game) => {
       if (conditionFilter !== 'all' && game.condition !== conditionFilter) return false;
+      if (languageFilter !== 'all' && languageOf(game) !== languageFilter) return false;
       if (!matchesCategory(game.category, categoryFilter)) return false;
       if (availability === 'in_stock' && game.stock <= 0) return false;
       if (availability === 'incoming' && !game.incoming) return false;
@@ -645,7 +675,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
       }
     });
     return list;
-  }, [games, search, conditionFilter, categoryFilter, playerFilter, priceFilter, availability, sortBy]);
+  }, [games, search, conditionFilter, languageFilter, categoryFilter, playerFilter, priceFilter, availability, sortBy]);
 
   const visibleGames = useMemo(
     () => filteredGames.slice(0, rowsShown * colsPerRow),
@@ -678,11 +708,21 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
   }, [games, settings.showcase_game_ids]);
 
   const inStockCount = useMemo(() => games.filter((g) => g.stock > 0).length, [games]);
+  // Only offer languages the shop actually has (English first).
+  const languageOptions = useMemo(() => {
+    const present = new Set(games.map(languageOf));
+    const opts: [LanguageFilter, string][] = [['all', 'Tất cả']];
+    for (const [code, lang] of Object.entries(LANGUAGES)) {
+      if (present.has(code as Exclude<LanguageFilter, 'all'>)) opts.push([code as LanguageFilter, lang.name]);
+    }
+    return opts;
+  }, [games]);
   const incomingCount = useMemo(() => games.filter((g) => g.incoming).length, [games]);
 
   const hasActiveFilters =
     search.trim() !== '' ||
     conditionFilter !== 'all' ||
+    languageFilter !== 'all' ||
     categoryFilter !== 'all' ||
     playerFilter !== 'all' ||
     priceFilter !== 'all' ||
@@ -690,6 +730,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
 
   const activeFilterCount = [
     conditionFilter !== 'all',
+    languageFilter !== 'all',
     categoryFilter !== 'all',
     playerFilter !== 'all',
     priceFilter !== 'all',
@@ -700,6 +741,7 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
   const resetFilters = () => {
     setSearch('');
     setConditionFilter('all');
+    setLanguageFilter('all');
     setCategoryFilter('all');
     setPlayerFilter('all');
     setPriceFilter('all');
@@ -1019,6 +1061,16 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
                 onChange={setAvailability}
               />
             </div>
+            {languageOptions.length > 2 && (
+              <div className={FILTER_ROW}>
+                <PillGroup<LanguageFilter>
+                  label="Ngôn ngữ"
+                  value={languageFilter}
+                  options={languageOptions}
+                  onChange={setLanguageFilter}
+                />
+              </div>
+            )}
             </div>
           </section>
 
@@ -1037,13 +1089,13 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
             </div>
 
             {loading ? (
-              <div className="grid grid-cols-2 gap-5 px-1 sm:gap-8 md:grid-cols-3 xl:grid-cols-4">
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <div key={i} className="nb-pcard animate-pulse p-3">
+              <div className="grid grid-cols-2 gap-3 px-1 sm:gap-5 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                {Array.from({ length: 10 }).map((_, i) => (
+                  <div key={i} className="nb-pcard animate-pulse p-2">
                     <div className="aspect-square w-full bg-[#E2D6BC]" />
-                    <div className="mt-3 h-6 w-3/4 bg-[#E2D6BC]" />
-                    <div className="mt-2 h-4 w-1/2 bg-[#EBDBB6]" />
-                    <div className="mt-4 h-9 w-full bg-[#E2D6BC]" />
+                    <div className="mt-2 h-5 w-3/4 bg-[#E2D6BC]" />
+                    <div className="mt-1.5 h-4 w-1/2 bg-[#EBDBB6]" />
+                    <div className="mt-2 h-8 w-full bg-[#E2D6BC]" />
                   </div>
                 ))}
               </div>
@@ -1072,14 +1124,14 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-5 px-1 sm:gap-8 md:grid-cols-3 xl:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 px-1 sm:gap-5 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                   {visibleGames.map((game) => {
                   const sel = selectedIds.has(game.id);
                   const out = !canSelect(game);
                   const preorder = Boolean(game.incoming) && game.stock <= 0;
                   return (
                     <article key={game.id} className="nb-pcard group flex flex-col">
-                      <div className="relative p-3 pb-0">
+                      <div className="relative p-2 pb-0">
                         <button
                           type="button"
                           onClick={() => setDetailGame(game)}
@@ -1094,56 +1146,80 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
                             />
                           </span>
                         </button>
-                        <span className="absolute left-5 top-5">
+                        <span className="absolute left-3.5 top-3.5">
                           <StatusBadge game={game} />
                         </span>
-                        {sel && <span className="nb-pbadge absolute right-5 top-5 bg-nb-gold text-nb-ink">★</span>}
+                        {sel && <span className="nb-pbadge absolute right-3.5 top-3.5 bg-nb-gold text-nb-ink">★</span>}
+                        {languageOf(game) !== 'en' && (
+                          <span
+                            className="nb-pbadge absolute bottom-1.5 left-3.5 bg-nb-sky text-white"
+                            title={LANGUAGES[languageOf(game)].name}
+                          >
+                            {LANGUAGES[languageOf(game)].code}
+                          </span>
+                        )}
                       </div>
-                      <div className="flex flex-1 flex-col p-3 pt-2 sm:p-4 sm:pt-3">
-                        <h3 className="line-clamp-1 font-vt text-[24px] leading-7 text-nb-ink sm:text-[27px]">{game.name}</h3>
-                        {game.category && <p className="line-clamp-1 font-vt text-lg leading-5 text-nb-ink2">{game.category}</p>}
-                        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-vt text-lg leading-5 text-nb-ink2">
+                      <div className="flex flex-1 flex-col px-2.5 pb-2.5 pt-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setDetailGame(game)}
+                          className="text-left"
+                          title={game.name}
+                        >
+                          <h3 className="line-clamp-1 font-vt text-[21px] leading-6 text-nb-ink sm:text-[23px]">{game.name}</h3>
+                        </button>
+                        {game.category && (
+                          <p className="line-clamp-1 font-vt text-[16px] leading-5 text-nb-ink2 sm:text-[17px]" title={game.category}>
+                            {game.category}
+                          </p>
+                        )}
+                        <div className="flex gap-x-2.5 overflow-hidden whitespace-nowrap font-vt text-[16px] leading-5 text-nb-ink2 sm:text-[17px]">
                           {game.players && (
                             <span>
-                              <i className="fa-solid fa-user-group mr-1 text-[11px] text-nb-moss" aria-hidden="true" />
-                              {game.players}
+                              <i className="fa-solid fa-user-group mr-1 text-[10px] text-nb-moss" aria-hidden="true" />
+                              {game.players.replace(' người', '')}
                             </span>
                           )}
                           {game.playtime && (
                             <span className="hidden sm:inline">
-                              <i className="fa-solid fa-hourglass-half mr-1 text-[11px] text-nb-sky" aria-hidden="true" />
-                              {game.playtime}
+                              <i className="fa-solid fa-hourglass-half mr-1 text-[10px] text-nb-sky" aria-hidden="true" />
+                              {game.playtime.replace(' phút', '′')}
                             </span>
                           )}
                           {game.bgg_rating != null && (
                             <span>
-                              <i className="fa-solid fa-star mr-1 text-[11px] text-nb-amber" aria-hidden="true" />
+                              <i className="fa-solid fa-star mr-1 text-[10px] text-nb-amber" aria-hidden="true" />
                               {Number(game.bgg_rating).toFixed(1)}
                             </span>
                           )}
                         </div>
-                        {game.member_price != null ? (
-                          <div className="mt-2">
-                            <p className="nb-price font-vt text-[30px] leading-8 sm:text-[34px]">
-                              <i className="fa-solid fa-star mr-1 text-[16px] text-nb-amber" aria-label="Giá hội viên" />
-                              {formatVND(game.member_price)}
-                            </p>
-                            <p className="font-vt text-lg leading-5 text-[#8A7F99] line-through">{formatVND(game.price)}</p>
-                          </div>
-                        ) : (
-                          <p className="nb-price mt-2 font-vt text-[30px] leading-8 sm:text-[34px]">{formatVND(game.price)}</p>
-                        )}
                         {game.incoming && (
-                          <p className="line-clamp-1 font-vt text-lg leading-5 text-nb-moss">
-                            ► Dự kiến về{game.incoming_eta ? `: ${game.incoming_eta}` : ''}
+                          <p className="line-clamp-1 font-vt text-[16px] leading-5 text-nb-moss">
+                            ► Về{game.incoming_eta ? `: ${game.incoming_eta}` : ' sớm'}
                           </p>
                         )}
-                        <div className="mt-auto grid grid-cols-[1fr_auto] gap-3 px-[3px] pb-1 pt-3">
+                        {/* Price and the select button share one row to keep the card short. */}
+                        <div className="mt-auto flex items-end justify-between gap-2 pt-1.5">
+                          <div className="min-w-0">
+                            {game.member_price != null && (
+                              <p className="font-vt text-[15px] leading-4 text-[#8A7F99] line-through">{formatVND(game.price)}</p>
+                            )}
+                            <p className="nb-price truncate font-vt text-[22px] leading-7 sm:text-[26px]">
+                              {game.member_price != null && (
+                                <i className="fa-solid fa-star mr-1 text-[12px] text-nb-amber" aria-label="Giá hội viên" />
+                              )}
+                              {formatVND(game.member_price ?? game.price)}
+                            </p>
+                          </div>
                           <button
                             type="button"
                             disabled={out && !sel}
                             onClick={() => toggleSelectGame(game)}
-                            className={`nb-pbtn whitespace-nowrap px-1.5 py-2 text-[18px] sm:px-3 sm:text-[22px] ${
+                            aria-label={
+                              sel ? `Bỏ chọn ${game.name}` : out ? 'Hết hàng' : preorder ? `Đặt trước ${game.name}` : `Chọn ${game.name}`
+                            }
+                            title={sel ? 'Bỏ chọn' : out ? 'Hết hàng' : preorder ? 'Đặt trước' : 'Chọn game'}
+                            className={`nb-pbtn shrink-0 whitespace-nowrap px-3 py-1 text-[20px] leading-6 sm:px-2.5 ${
                               sel
                                 ? 'bg-nb-moss text-white'
                                 : out
@@ -1154,27 +1230,14 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
                             }`}
                           >
                             {sel ? (
-                              '✓ Đã chọn'
+                              '✓'
                             ) : out ? (
-                              'Hết hàng'
-                            ) : preorder ? (
-                              <>
-                                + Đặt<span className="hidden sm:inline"> trước</span>
-                              </>
+                              'Hết'
                             ) : (
                               <>
-                                + Chọn<span className="hidden sm:inline"> game</span>
+                                +<span className="hidden sm:inline"> {preorder ? 'Đặt' : 'Chọn'}</span>
                               </>
                             )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDetailGame(game)}
-                            className="nb-pbtn bg-nb-cream px-3 py-2 text-[20px] text-nb-ink sm:text-[22px]"
-                            aria-label={`Chi tiết ${game.name}`}
-                            title="Chi tiết"
-                          >
-                            <i className="fa-solid fa-magnifying-glass text-sm" aria-hidden="true" />
                           </button>
                         </div>
                       </div>
@@ -1293,6 +1356,9 @@ export default function HomePage({ onNavigate }: { onNavigate: (path: NavPath, s
                     <span className="nb-pbadge bg-nb-cream text-nb-ink">{detailGame.category.toUpperCase()}</span>
                   )}
                   {detailGame.stock > 0 && <span className="nb-pbadge bg-nb-gold text-nb-ink">STOCK {pad(detailGame.stock)}</span>}
+                  <span className="nb-pbadge bg-nb-sky font-vt text-[15px] text-white">
+                    {LANGUAGES[languageOf(detailGame)].name.toUpperCase()}
+                  </span>
                 </div>
                 <h3 id="nb-detail-title" className="mt-4 font-vt text-[44px] leading-[40px]">
                   {detailGame.name}

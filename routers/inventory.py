@@ -9,7 +9,7 @@ import os
 import secrets
 import sqlite3
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -108,6 +108,10 @@ class VerifyRequest(BaseModel):
     captcha: str | None = None
 
 
+# Language of a game's edition: English (default), Chinese, French, German, Italian.
+GameLanguage = Literal["en", "zh", "fr", "de", "it"]
+
+
 class GameCreate(BaseModel):
     name: str = Field(..., min_length=1)
     slug: str | None = None
@@ -126,6 +130,8 @@ class GameCreate(BaseModel):
     incoming: bool = False  # on its way to the shop ("Đang về"), can be pre-ordered
     incoming_eta: str = ""  # free text ETA shown to customers, e.g. "tháng 12"
     member_price: float | None = Field(default=None, ge=0)  # None = not offered to members
+    language: GameLanguage = "en"
+    import_date: str | None = None  # when the initial stock arrived (YYYY-MM-DD); empty = today
 
 
 class GameUpdate(BaseModel):
@@ -146,6 +152,7 @@ class GameUpdate(BaseModel):
     incoming: bool | None = None
     incoming_eta: str | None = None
     member_price: float | None = Field(default=None, ge=0)  # send null to remove from member list
+    language: GameLanguage | None = None
 
 
 class MemberPriceItem(BaseModel):
@@ -162,6 +169,28 @@ class StockImportCreate(BaseModel):
     quantity: int = Field(..., gt=0)
     unit_cost: float | None = Field(default=None, ge=0)
     note: str = ""
+    import_date: str | None = None  # YYYY-MM-DD (shop's local date); empty = today
+
+
+# Dates typed in the admin are the shop's local (Vietnam) dates.
+_SHOP_TZ = timezone(timedelta(hours=7))
+
+
+def _import_timestamp(import_date: str | None) -> str:
+    """Timestamp stored for a stock import: now for today (or no date), else noon of that day
+    (shop time). Future dates are refused."""
+    now = datetime.now(_SHOP_TZ)
+    if not import_date or not import_date.strip():
+        return utc_now_iso()
+    try:
+        day = datetime.strptime(import_date.strip(), "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Ngày nhập không hợp lệ (định dạng YYYY-MM-DD).") from None
+    if day > now.date():
+        raise HTTPException(status_code=422, detail="Ngày nhập không được ở tương lai.")
+    if day == now.date():
+        return utc_now_iso()
+    return datetime(day.year, day.month, day.day, 12, tzinfo=_SHOP_TZ).astimezone(timezone.utc).isoformat()
 
 
 class OrderItemCreate(BaseModel):
@@ -404,8 +433,15 @@ def _normalize_showcase_ids(raw: str) -> str:
     return ",".join(str(i) for i in ids[:SHOWCASE_MAX_GAMES])
 
 
-def _public_settings(rows: list[sqlite3.Row]) -> dict[str, str]:
+# Business numbers only the admin may read (the public settings feed the shop pages).
+PRIVATE_SETTING_KEYS = ("monthly_operating_cost", "monthly_revenue_target")
+
+
+def _public_settings(rows: list[sqlite3.Row], include_private: bool = False) -> dict[str, str]:
     data = {row["key"]: row["value"] for row in rows}
+    if not include_private:
+        for key in PRIVATE_SETTING_KEYS:
+            data.pop(key, None)
     has_key = bool(data.pop("translation_api_key", "").strip())
     data["translation_api_key_configured"] = "true" if has_key else "false"
     has_bgg = bool(data.pop("bgg_api_token", "").strip() or os.getenv("BGG_API_TOKEN", "").strip())
@@ -414,11 +450,11 @@ def _public_settings(rows: list[sqlite3.Row]) -> dict[str, str]:
 
 
 @router.get("/settings")
-def get_settings() -> dict[str, str]:
+def get_settings(authorization: str | None = Header(default=None)) -> dict[str, str]:
     conn = get_connection()
     try:
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
-        return _public_settings(rows)
+        return _public_settings(rows, include_private=is_admin_authorization(authorization))
     finally:
         conn.close()
 
@@ -445,7 +481,7 @@ def update_settings(payload: dict[str, str]) -> dict[str, str]:
             )
         conn.commit()
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
-        return _public_settings(rows)
+        return _public_settings(rows, include_private=True)
     finally:
         conn.close()
 
@@ -540,8 +576,9 @@ def create_game(payload: GameCreate) -> dict:
             INSERT INTO games (
                 name, slug, condition, category, players, playtime,
                 price, import_price, stock, image_url, description,
-                bgg_url, bgg_rating, bgg_weight, incoming, incoming_eta, member_price, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                bgg_url, bgg_rating, bgg_weight, incoming, incoming_eta, member_price, language,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload.name.strip(),
@@ -561,10 +598,26 @@ def create_game(payload: GameCreate) -> dict:
                 int(payload.incoming),
                 payload.incoming_eta.strip(),
                 payload.member_price,
+                payload.language,
                 now,
                 now,
             ),
         )
+        if payload.stock > 0:
+            # The opening stock is the first import: quantity, cost and arrival date go to the history.
+            conn.execute(
+                """
+                INSERT INTO stock_imports (game_id, quantity, unit_cost, note, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    cursor.lastrowid,
+                    payload.stock,
+                    payload.import_price,
+                    "Nhập lần đầu",
+                    _import_timestamp(payload.import_date),
+                ),
+            )
         conn.commit()
         row = conn.execute("SELECT * FROM games WHERE id = ?", (cursor.lastrowid,)).fetchone()
         return _row_to_dict(row)
@@ -588,12 +641,79 @@ def update_game(game_id: int, payload: GameUpdate) -> dict:
             updates["slug"] = _unique_slug(conn, raw_slug, exclude_id=game_id)
 
         if updates:
-            updates["updated_at"] = utc_now_iso()
+            now = utc_now_iso()
+            updates["updated_at"] = now
             set_clause = ", ".join(f"{col} = ?" for col in updates)
             values = list(updates.values()) + [game_id]
             conn.execute(f"UPDATE games SET {set_clause} WHERE id = ?", values)
+            if "price" in updates and updates["price"] is not None and float(updates["price"]) != float(existing["price"]):
+                _record_price_change(
+                    conn,
+                    existing,
+                    float(updates["price"]),
+                    updates.get("member_price", existing["member_price"]),
+                    "manual",
+                    now,
+                )
             conn.commit()
 
+        row = conn.execute("SELECT * FROM games WHERE id = ?", (game_id,)).fetchone()
+        return _row_to_dict(row)
+    finally:
+        conn.close()
+
+
+def _record_price_change(
+    conn: sqlite3.Connection, game: sqlite3.Row, new_price: float, new_member_price, reason: str, now: str
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO price_changes (game_id, old_price, new_price, old_member_price, new_member_price, reason, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (game["id"], game["price"], new_price, game["member_price"], new_member_price, reason, now),
+    )
+
+
+class DiscountIn(BaseModel):
+    price: float = Field(..., gt=0)
+    member_price: float | None = Field(default=None, ge=0)
+
+
+@router.get("/games/price-changes", dependencies=[Depends(require_admin)])
+def list_price_changes() -> dict:
+    """Every price change, oldest first (the inventory analysis shows each game's discount history)."""
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT * FROM price_changes ORDER BY created_at, id").fetchall()
+        return {"items": [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+@router.post("/games/{game_id}/discount", dependencies=[Depends(require_admin)])
+def apply_discount(game_id: int, payload: DiscountIn) -> dict:
+    """Lower a slow-selling game's price (suggested by the inventory analysis). Never below cost."""
+    now = utc_now_iso()
+    conn = get_connection()
+    try:
+        game = conn.execute("SELECT * FROM games WHERE id = ?", (game_id,)).fetchone()
+        if not game:
+            raise HTTPException(status_code=404, detail="Không tìm thấy game.")
+        if payload.price >= float(game["price"]):
+            raise HTTPException(status_code=400, detail="Giá mới phải thấp hơn giá bán hiện tại.")
+        cost = float(game["import_price"] or 0)
+        if payload.price < cost:
+            raise HTTPException(status_code=400, detail=f"Giá mới thấp hơn giá nhập ({cost:,.0f} ₫) — sẽ bán lỗ.".replace(",", "."))
+        member_price = game["member_price"] if payload.member_price is None else payload.member_price
+        if member_price is not None and member_price > payload.price:
+            member_price = payload.price  # members never pay more than everyone else
+        conn.execute(
+            "UPDATE games SET price = ?, member_price = ?, updated_at = ? WHERE id = ?",
+            (payload.price, member_price, now, game_id),
+        )
+        _record_price_change(conn, game, payload.price, member_price, "slow_stock", now)
+        conn.commit()
         row = conn.execute("SELECT * FROM games WHERE id = ?", (game_id,)).fetchone()
         return _row_to_dict(row)
     finally:
@@ -617,6 +737,7 @@ def delete_game(game_id: int) -> dict:
 @router.post("/inventory/import", dependencies=[Depends(require_admin)])
 def import_stock(payload: StockImportCreate) -> dict:
     now = utc_now_iso()
+    imported_at = _import_timestamp(payload.import_date)
     conn = get_connection()
     try:
         game = conn.execute("SELECT * FROM games WHERE id = ?", (payload.game_id,)).fetchone()
@@ -642,7 +763,7 @@ def import_stock(payload: StockImportCreate) -> dict:
             INSERT INTO stock_imports (game_id, quantity, unit_cost, note, created_at)
             VALUES (?, ?, ?, ?, ?)
             """,
-            (payload.game_id, payload.quantity, unit_cost, payload.note, now),
+            (payload.game_id, payload.quantity, unit_cost, payload.note, imported_at),
         )
         conn.commit()
 
@@ -660,6 +781,69 @@ def import_stock(payload: StockImportCreate) -> dict:
         conn.close()
 
 
+ADJUSTMENT_REASONS = ("lost", "damaged", "gift", "demo", "miscount", "other")
+
+
+class StocktakeItem(BaseModel):
+    game_id: int
+    counted: int = Field(..., ge=0)
+    reason: Literal["lost", "damaged", "gift", "demo", "miscount", "other"] = "other"
+    note: str = ""
+
+
+class StocktakeIn(BaseModel):
+    items: list[StocktakeItem]
+
+
+@router.post("/inventory/stocktake", dependencies=[Depends(require_admin)])
+def stocktake(payload: StocktakeIn) -> dict:
+    """Stock count: set each game's stock to what was actually counted and log the difference
+    (with its reason and value at cost). Games whose count matches are left alone. All or nothing."""
+    now = utc_now_iso()
+    conn = get_connection()
+    try:
+        changed = []
+        for item in payload.items:
+            game = conn.execute("SELECT * FROM games WHERE id = ?", (item.game_id,)).fetchone()
+            if not game:
+                raise HTTPException(status_code=404, detail=f"Không tìm thấy game #{item.game_id}.")
+            diff = item.counted - int(game["stock"])
+            if diff == 0:
+                continue
+            conn.execute(
+                "UPDATE games SET stock = ?, updated_at = ? WHERE id = ?", (item.counted, now, item.game_id)
+            )
+            conn.execute(
+                """
+                INSERT INTO stock_adjustments (game_id, previous_stock, counted_stock, difference, unit_cost,
+                                               reason, note, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (item.game_id, game["stock"], item.counted, diff, game["import_price"] or 0, item.reason, item.note.strip(), now),
+            )
+            changed.append({"game_id": item.game_id, "name": game["name"], "difference": diff})
+        conn.commit()
+        return {"ok": True, "changed": changed}
+    finally:
+        conn.close()
+
+
+@router.get("/inventory/adjustments", dependencies=[Depends(require_admin)])
+def list_adjustments() -> dict:
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT a.*, g.name AS game_name
+            FROM stock_adjustments a JOIN games g ON g.id = a.game_id
+            ORDER BY a.created_at DESC, a.id DESC
+            """
+        ).fetchall()
+        return {"items": [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
 @router.get("/inventory/imports", dependencies=[Depends(require_admin)])
 def list_stock_imports() -> dict:
     conn = get_connection()
@@ -669,7 +853,7 @@ def list_stock_imports() -> dict:
             SELECT si.*, g.name AS game_name
             FROM stock_imports si
             JOIN games g ON g.id = si.game_id
-            ORDER BY si.id DESC
+            ORDER BY si.created_at DESC, si.id DESC
             """
         ).fetchall()
         return {"items": [_row_to_dict(r) for r in rows]}
@@ -957,17 +1141,117 @@ _ORDER_SELECT = """
 """
 
 
+def _order_items(payload: OrderCreate) -> tuple[list[OrderItemCreate], bool]:
+    if payload.items:
+        return payload.items, False
+    if payload.game_id is not None:
+        item = OrderItemCreate(game_id=payload.game_id, quantity=payload.quantity, sale_price=payload.sale_price)
+        return [item], True
+    raise HTTPException(status_code=422, detail="Đơn hàng cần ít nhất 1 game.")
+
+
+def _order_lines_for(conn: sqlite3.Connection, order_ref: str) -> list[sqlite3.Row]:
+    """Lines of an order by its code (DH...), or by line id for orders made before order codes."""
+    if order_ref.isdigit():
+        return conn.execute(
+            "SELECT * FROM orders WHERE id = ? AND order_code = ''", (int(order_ref),)
+        ).fetchall()
+    return conn.execute("SELECT * FROM orders WHERE order_code = ? ORDER BY id", (order_ref,)).fetchall()
+
+
+def _write_order_lines(
+    conn: sqlite3.Connection,
+    payload: OrderCreate,
+    items: list[OrderItemCreate],
+    *,
+    order_code: str,
+    created_at: str,
+    now: str,
+    cost_by_game: dict[int, float] | None = None,
+) -> list[int]:
+    """Check stock for every line (same game on several lines is summed), then insert the lines and
+    take the stock. Raises before writing anything when a game is missing or short — callers rely on
+    the connection not being committed so the whole order is all-or-nothing."""
+    customer_id = None
+    buyer_name = payload.buyer_name.strip()
+    buyer_contact = payload.buyer_contact
+    if payload.customer is not None:
+        customer = _upsert_customer(conn, payload.customer, now)
+        customer_id = customer["id"]
+        buyer_name = customer["name"]
+        buyer_contact = customer["phone"]
+
+    games: dict[int, sqlite3.Row] = {}
+    wanted: dict[int, int] = {}
+    for item in items:
+        game = games.get(item.game_id) or conn.execute(
+            "SELECT * FROM games WHERE id = ?", (item.game_id,)
+        ).fetchone()
+        if not game:
+            raise HTTPException(status_code=404, detail=f"Không tìm thấy game #{item.game_id}.")
+        games[item.game_id] = game
+        wanted[item.game_id] = wanted.get(item.game_id, 0) + item.quantity
+    for game_id, qty in wanted.items():
+        game = games[game_id]
+        if game["stock"] < qty:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Không đủ tồn kho {game['name']} (còn {game['stock']}, yêu cầu {qty}).",
+            )
+
+    row_ids = []
+    for item in items:
+        game = games[item.game_id]
+        sale_price = item.sale_price if item.sale_price is not None else game["price"]
+        # Editing keeps the cost recorded when the game was first sold in this order.
+        cost_price = (cost_by_game or {}).get(item.game_id, game["import_price"])
+        conn.execute(
+            "UPDATE games SET stock = stock - ?, updated_at = ? WHERE id = ?",
+            (item.quantity, now, item.game_id),
+        )
+        cursor = conn.execute(
+            """
+            INSERT INTO orders (
+                game_id, buyer_name, buyer_contact, quantity,
+                sale_price, cost_price, note, created_at, order_code, customer_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                item.game_id,
+                buyer_name,
+                buyer_contact,
+                item.quantity,
+                sale_price,
+                cost_price,
+                payload.note,
+                created_at,
+                order_code,
+                customer_id,
+            ),
+        )
+        row_ids.append(cursor.lastrowid)
+    return row_ids
+
+
+def _order_response(conn: sqlite3.Connection, order_code: str, row_ids: list[int], single: bool) -> dict:
+    rows = conn.execute(
+        f"{_ORDER_SELECT} WHERE o.id IN ({','.join('?' for _ in row_ids)}) ORDER BY o.id",
+        row_ids,
+    ).fetchall()
+    lines = [_row_to_dict(r) for r in rows]
+    if single:
+        return lines[0]
+    return {
+        "order_code": order_code,
+        "items": lines,
+        "total_revenue": sum(r["sale_price"] * r["quantity"] for r in lines),
+        "total_profit": sum(r["profit"] for r in lines),
+    }
+
+
 @router.post("/orders", dependencies=[Depends(require_admin)])
 def create_order(payload: OrderCreate) -> dict:
-    if payload.items:
-        items = payload.items
-        single = False
-    elif payload.game_id is not None:
-        items = [OrderItemCreate(game_id=payload.game_id, quantity=payload.quantity, sale_price=payload.sale_price)]
-        single = True
-    else:
-        raise HTTPException(status_code=422, detail="Đơn hàng cần ít nhất 1 game.")
-
+    items, single = _order_items(payload)
     if payload.customer is None and not payload.buyer_name.strip():
         raise HTTPException(status_code=422, detail="Vui lòng nhập thông tin khách hàng.")
 
@@ -975,77 +1259,91 @@ def create_order(payload: OrderCreate) -> dict:
     order_code = _new_order_code(datetime.now(timezone.utc))
     conn = get_connection()
     try:
-        customer_id = None
-        buyer_name = payload.buyer_name.strip()
-        buyer_contact = payload.buyer_contact
-        if payload.customer is not None:
-            customer = _upsert_customer(conn, payload.customer, now)
-            customer_id = customer["id"]
-            buyer_name = customer["name"]
-            buyer_contact = customer["phone"]
+        row_ids = _write_order_lines(conn, payload, items, order_code=order_code, created_at=now, now=now)
+        conn.commit()
+        return _order_response(conn, order_code, row_ids, single)
+    finally:
+        conn.close()
 
-        # Validate every line first (same game on several lines is summed) so the order is all-or-nothing.
-        games: dict[int, sqlite3.Row] = {}
-        wanted: dict[int, int] = {}
-        for item in items:
-            game = games.get(item.game_id) or conn.execute(
-                "SELECT * FROM games WHERE id = ?", (item.game_id,)
-            ).fetchone()
-            if not game:
-                raise HTTPException(status_code=404, detail=f"Không tìm thấy game #{item.game_id}.")
-            games[item.game_id] = game
-            wanted[item.game_id] = wanted.get(item.game_id, 0) + item.quantity
-        for game_id, qty in wanted.items():
-            game = games[game_id]
-            if game["stock"] < qty:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Không đủ tồn kho {game['name']} (còn {game['stock']}, yêu cầu {qty}).",
-                )
 
-        row_ids = []
-        for item in items:
-            game = games[item.game_id]
-            sale_price = item.sale_price if item.sale_price is not None else game["price"]
+@router.put("/orders/{order_ref}", dependencies=[Depends(require_admin)])
+def update_order(order_ref: str, payload: OrderCreate) -> dict:
+    """Edit an order: its old lines give their stock back, then the new lines are checked and
+    written — all in one transaction. The order keeps its code and its original date."""
+    items, _ = _order_items(payload)
+    if payload.customer is None and not payload.buyer_name.strip():
+        raise HTTPException(status_code=422, detail="Vui lòng nhập thông tin khách hàng.")
+
+    now = utc_now_iso()
+    conn = get_connection()
+    try:
+        old_lines = _order_lines_for(conn, order_ref)
+        if not old_lines:
+            raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng (có thể đã bị huỷ).")
+        order_code = old_lines[0]["order_code"] or _new_order_code(datetime.now(timezone.utc))
+        created_at = old_lines[0]["created_at"]
+        cost_by_game = {line["game_id"]: line["cost_price"] for line in old_lines}
+
+        for line in old_lines:
             conn.execute(
-                "UPDATE games SET stock = stock - ?, updated_at = ? WHERE id = ?",
-                (item.quantity, now, item.game_id),
+                "UPDATE games SET stock = stock + ?, updated_at = ? WHERE id = ?",
+                (line["quantity"], now, line["game_id"]),
             )
-            cursor = conn.execute(
-                """
-                INSERT INTO orders (
-                    game_id, buyer_name, buyer_contact, quantity,
-                    sale_price, cost_price, note, created_at, order_code, customer_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    item.game_id,
-                    buyer_name,
-                    buyer_contact,
-                    item.quantity,
-                    sale_price,
-                    game["import_price"],
-                    payload.note,
-                    now,
-                    order_code,
-                    customer_id,
-                ),
+        conn.executemany("DELETE FROM orders WHERE id = ?", [(line["id"],) for line in old_lines])
+
+        row_ids = _write_order_lines(
+            conn,
+            payload,
+            items,
+            order_code=order_code,
+            created_at=created_at,
+            now=now,
+            cost_by_game=cost_by_game,
+        )
+        conn.commit()
+        return _order_response(conn, order_code, row_ids, single=False)
+    finally:
+        conn.close()  # no commit on error -> SQLite rolls everything back
+
+
+@router.delete("/orders/{order_ref}", dependencies=[Depends(require_admin)])
+def delete_order(order_ref: str) -> dict:
+    """Cancel a whole order (e.g. entered by mistake): its lines are deleted and every game gets
+    its stock back. ``order_ref`` is the order code (DH...) or, for orders made before order codes
+    existed, the line id. All or nothing; the customer record is kept."""
+    now = utc_now_iso()
+    conn = get_connection()
+    try:
+        lines = _order_lines_for(conn, order_ref)
+        if not lines:
+            raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng (có thể đã được huỷ).")
+
+        restored: dict[int, int] = {}
+        for line in lines:
+            restored[line["game_id"]] = restored.get(line["game_id"], 0) + int(line["quantity"])
+        for game_id, qty in restored.items():
+            conn.execute(
+                "UPDATE games SET stock = stock + ?, updated_at = ? WHERE id = ?", (qty, now, game_id)
             )
-            row_ids.append(cursor.lastrowid)
+        conn.executemany("DELETE FROM orders WHERE id = ?", [(line["id"],) for line in lines])
         conn.commit()
 
-        rows = conn.execute(
-            f"{_ORDER_SELECT} WHERE o.id IN ({','.join('?' for _ in row_ids)}) ORDER BY o.id",
-            row_ids,
-        ).fetchall()
-        lines = [_row_to_dict(r) for r in rows]
-        if single:
-            return lines[0]
+        games = {
+            r["id"]: r
+            for r in conn.execute(
+                f"SELECT id, name, stock FROM games WHERE id IN ({','.join('?' for _ in restored)})",
+                list(restored),
+            )
+        }
         return {
-            "order_code": order_code,
-            "items": lines,
-            "total_revenue": sum(r["sale_price"] * r["quantity"] for r in lines),
-            "total_profit": sum(r["profit"] for r in lines),
+            "ok": True,
+            "order_ref": order_ref,
+            "deleted_lines": len(lines),
+            "restored": [
+                {"game_id": gid, "name": games[gid]["name"], "quantity": qty, "stock": games[gid]["stock"]}
+                for gid, qty in restored.items()
+                if gid in games
+            ],
         }
     finally:
         conn.close()

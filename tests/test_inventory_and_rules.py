@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from pathlib import Path
 
@@ -176,9 +177,11 @@ def test_games_inventory_orders_and_stats(isolated_env) -> None:
     assert imp.json()["current_stock"] == 5
 
     imports_list = client.get("/api/inventory/imports", headers=headers).json()["items"]
-    assert len(imports_list) == 1
-    assert imports_list[0]["game_name"] == "Catan Tiếng Việt"
-    assert imports_list[0]["quantity"] == 3
+    # Newest first: this restock, then the opening stock recorded when the game was created
+    assert [(i["game_name"], i["quantity"], i["note"]) for i in imports_list] == [
+        ("Catan Tiếng Việt", 3, imports_list[0]["note"]),
+        ("Catan Tiếng Việt", 2, "Nhập lần đầu"),
+    ]
 
     # Create order exceeding stock -> 400
     bad_order = client.post(
@@ -851,3 +854,239 @@ def test_member_prices_are_per_game_and_private(isolated_env) -> None:
     admin = {g["id"]: g for g in client.get("/api/games", headers=headers).json()["items"]}
     assert admin[b["id"]]["member_price"] is None
     assert client.put("/api/games/member-prices", json={"items": []}).status_code == 401
+
+
+def test_cancelling_an_order_restores_stock(isolated_env) -> None:
+    client: TestClient = isolated_env["client"]
+    headers = isolated_env["headers"]
+
+    def make(name: str, stock: int) -> int:
+        return client.post(
+            "/api/games", headers=headers, json={"name": name, "price": 500000, "import_price": 300000, "stock": stock}
+        ).json()["id"]
+
+    a, b = make("Ito", 3), make("Hints & Tints", 1)
+    customer = {"name": "Lộc", "phone": "0938998362"}
+    order = client.post(
+        "/api/orders",
+        headers=headers,
+        json={"customer": customer, "items": [{"game_id": a, "quantity": 2}, {"game_id": b, "quantity": 1}]},
+    ).json()
+    other = client.post(
+        "/api/orders", headers=headers, json={"customer": customer, "items": [{"game_id": a, "quantity": 1}]}
+    ).json()
+    stocks = lambda: {g["id"]: g["stock"] for g in client.get("/api/games").json()["items"]}  # noqa: E731
+    assert stocks() == {a: 0, b: 0}
+
+    res = client.delete(f"/api/orders/{order['order_code']}", headers=headers)
+    assert res.status_code == 200
+    assert res.json()["deleted_lines"] == 2
+    assert {r["name"]: (r["quantity"], r["stock"]) for r in res.json()["restored"]} == {
+        "Ito": (2, 2),
+        "Hints & Tints": (1, 1),
+    }
+    assert stocks() == {a: 2, b: 1}  # the other order is untouched
+    codes = {line["order_code"] for line in client.get("/api/orders", headers=headers).json()["items"]}
+    assert codes == {other["order_code"]}
+    assert client.get("/api/admin/stats", headers=headers).json()["total_orders"] == 1
+    # Customer stays; their stats follow the remaining order
+    lc = next(c for c in client.get("/api/customers", headers=headers).json()["items"] if c["phone"] == "0938998362")
+    assert lc["order_count"] == 1 and lc["games_bought"] == 1
+
+    # Twice -> 404; anonymous -> 401
+    assert client.delete(f"/api/orders/{order['order_code']}", headers=headers).status_code == 404
+    assert client.delete(f"/api/orders/{other['order_code']}").status_code == 401
+
+    # Old single-game orders (no order code) are cancelled by their line id
+    legacy = client.post(
+        "/api/orders", headers=headers, json={"buyer_name": "Cũ", "game_id": b, "quantity": 1}
+    ).json()
+    with sqlite3.connect(isolated_env["db_path"]) as c:
+        c.execute("UPDATE orders SET order_code = '' WHERE id = ?", (legacy["id"],))
+    assert stocks()[b] == 0
+    assert client.delete(f"/api/orders/{legacy['id']}", headers=headers).status_code == 200
+    assert stocks()[b] == 1
+
+
+def test_editing_an_order_moves_stock_and_keeps_code_and_date(isolated_env) -> None:
+    client: TestClient = isolated_env["client"]
+    headers = isolated_env["headers"]
+
+    def make(name: str, stock: int, cost: int) -> int:
+        return client.post(
+            "/api/games", headers=headers, json={"name": name, "price": 500000, "import_price": cost, "stock": stock}
+        ).json()["id"]
+
+    ito, hints, azul = make("Ito", 3, 300000), make("Hints", 1, 200000), make("Azul", 2, 400000)
+    stocks = lambda: {g["id"]: g["stock"] for g in client.get("/api/games").json()["items"]}  # noqa: E731
+    created = client.post(
+        "/api/orders",
+        headers=headers,
+        json={
+            "customer": {"name": "Lộc", "phone": "0938998362"},
+            "note": "COD",
+            "items": [{"game_id": ito, "quantity": 2}, {"game_id": hints, "quantity": 1}],
+        },
+    ).json()
+    code = created["order_code"]
+    date = created["items"][0]["created_at"]
+    assert stocks() == {ito: 1, hints: 0, azul: 2}
+
+    # The admin raises Ito's import price after the sale: editing must keep the old cost on Ito
+    client.put(f"/api/games/{ito}", headers=headers, json={"import_price": 350000})
+
+    # Fix: Ito 2 -> 3 (uses the 2 given back + 1 in stock), drop Hints, add Azul, other customer, new note
+    res = client.put(
+        f"/api/orders/{code}",
+        headers=headers,
+        json={
+            "customer": {"name": "Lộc Xuân", "phone": "0938998363", "address": "Q5"},
+            "note": "Giao trực tiếp",
+            "items": [{"game_id": ito, "quantity": 3, "sale_price": 480000}, {"game_id": azul, "quantity": 1}],
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert stocks() == {ito: 0, hints: 1, azul: 1}
+    lines = client.get("/api/orders", headers=headers).json()["items"]
+    assert {line["order_code"] for line in lines} == {code}
+    assert {line["created_at"] for line in lines} == {date}
+    by_game = {line["game_id"]: line for line in lines}
+    assert by_game[ito]["quantity"] == 3 and by_game[ito]["sale_price"] == 480000
+    assert by_game[ito]["cost_price"] == 300000  # cost from the original sale
+    assert by_game[azul]["cost_price"] == 400000  # new line: current import price
+    assert all(line["note"] == "Giao trực tiếp" and line["customer_phone"] == "0938998363" for line in lines)
+
+    # Not enough stock -> 400 and NOTHING changes (old lines and stock stay as they were)
+    before_lines = client.get("/api/orders", headers=headers).json()["items"]
+    bad = client.put(
+        f"/api/orders/{code}",
+        headers=headers,
+        json={"customer": {"name": "Lộc Xuân", "phone": "0938998363"}, "items": [{"game_id": azul, "quantity": 5}]},
+    )
+    assert bad.status_code == 400 and "Azul" in bad.json()["detail"]
+    assert stocks() == {ito: 0, hints: 1, azul: 1}
+    assert client.get("/api/orders", headers=headers).json()["items"] == before_lines
+
+    assert client.put("/api/orders/DH000000-XXXXXX", headers=headers, json={"buyer_name": "x", "items": [{"game_id": ito}]}).status_code == 404
+    assert client.put(f"/api/orders/{code}", json={"buyer_name": "x", "items": [{"game_id": ito}]}).status_code == 401
+
+
+def test_discounts_are_recorded_and_never_below_cost(isolated_env) -> None:
+    client: TestClient = isolated_env["client"]
+    headers = isolated_env["headers"]
+    g = client.post(
+        "/api/games",
+        headers=headers,
+        json={"name": "Oath", "price": 1_300_000, "import_price": 1_000_000, "member_price": 1_200_000, "stock": 1},
+    ).json()
+
+    assert client.post(f"/api/games/{g['id']}/discount", headers=headers, json={"price": 1_400_000}).status_code == 400
+    assert client.post(f"/api/games/{g['id']}/discount", headers=headers, json={"price": 900_000}).status_code == 400
+
+    res = client.post(f"/api/games/{g['id']}/discount", headers=headers, json={"price": 1_170_000, "member_price": 1_070_000})
+    assert res.status_code == 200
+    assert res.json()["price"] == 1_170_000 and res.json()["member_price"] == 1_070_000
+
+    # A manual price edit is recorded too; editing other fields is not
+    client.put(f"/api/games/{g['id']}", headers=headers, json={"price": 1_150_000})
+    client.put(f"/api/games/{g['id']}", headers=headers, json={"category": "Strategy"})
+    history = client.get("/api/games/price-changes", headers=headers).json()["items"]
+    assert [(h["old_price"], h["new_price"], h["reason"]) for h in history] == [
+        (1_300_000, 1_170_000, "slow_stock"),
+        (1_170_000, 1_150_000, "manual"),
+    ]
+    assert history[0]["old_member_price"] == 1_200_000 and history[0]["new_member_price"] == 1_070_000
+
+    # Member price is never left above the new price
+    g2 = client.post(
+        "/api/games", headers=headers, json={"name": "Root", "price": 1_000_000, "import_price": 600_000, "member_price": 950_000}
+    ).json()
+    assert client.post(f"/api/games/{g2['id']}/discount", headers=headers, json={"price": 900_000}).json()["member_price"] == 900_000
+    assert client.get("/api/games/price-changes").status_code == 401
+
+
+def test_import_dates_initial_stock_and_restock(isolated_env) -> None:
+    from datetime import date, timedelta
+
+    client: TestClient = isolated_env["client"]
+    headers = isolated_env["headers"]
+    today = date.today()
+
+    # Opening stock becomes the first import, dated as typed (default: today)
+    g = client.post(
+        "/api/games",
+        headers=headers,
+        json={"name": "Azul", "price": 600000, "import_price": 400000, "stock": 3, "import_date": "2026-10-01"},
+    ).json()
+    g2 = client.post("/api/games", headers=headers, json={"name": "Root", "price": 900000, "stock": 2}).json()
+    client.post("/api/games", headers=headers, json={"name": "Đang về", "price": 900000, "stock": 0, "incoming": True})
+    imports = client.get("/api/inventory/imports", headers=headers).json()["items"]
+    by_game = {i["game_id"]: i for i in imports}
+    assert len(imports) == 2  # no stock -> no import
+    assert by_game[g["id"]]["quantity"] == 3 and by_game[g["id"]]["unit_cost"] == 400000
+    assert by_game[g["id"]]["note"] == "Nhập lần đầu"
+    assert by_game[g["id"]]["created_at"].startswith("2026-10-01T05:00")  # noon in Vietnam, stored as UTC
+    assert by_game[g2["id"]]["created_at"][:10] in (str(today), str(today - timedelta(days=1)))
+
+    # A later batch with its own date; the list is sorted by import date (newest first)
+    res = client.post(
+        "/api/inventory/import",
+        headers=headers,
+        json={"game_id": g["id"], "quantity": 2, "unit_cost": 420000, "import_date": "2026-11-15"},
+    )
+    assert res.status_code == 200 and res.json()["current_stock"] == 5
+    dates = [i["created_at"][:10] for i in client.get("/api/inventory/imports", headers=headers).json()["items"]]
+    assert dates == sorted(dates, reverse=True)
+
+    future = str(today + timedelta(days=2))
+    assert client.post(
+        "/api/inventory/import", headers=headers, json={"game_id": g["id"], "quantity": 1, "import_date": future}
+    ).status_code == 422
+    bad = client.post("/api/games", headers=headers, json={"name": "X", "price": 1, "stock": 1, "import_date": "15/11/2026"})
+    assert bad.status_code == 422
+    assert all(game["name"] != "X" for game in client.get("/api/games").json()["items"])  # rolled back
+
+
+def test_stocktake_logs_differences_and_private_settings(isolated_env) -> None:
+    client: TestClient = isolated_env["client"]
+    headers = isolated_env["headers"]
+    a = client.post("/api/games", headers=headers, json={"name": "Azul", "price": 600000, "import_price": 400000, "stock": 5}).json()
+    b = client.post("/api/games", headers=headers, json={"name": "Root", "price": 900000, "import_price": 600000, "stock": 2}).json()
+
+    res = client.post(
+        "/api/inventory/stocktake",
+        headers=headers,
+        json={
+            "items": [
+                {"game_id": a["id"], "counted": 4, "reason": "damaged", "note": "hộp móp"},
+                {"game_id": b["id"], "counted": 2},  # matches -> nothing logged
+            ]
+        },
+    )
+    assert res.status_code == 200 and res.json()["changed"] == [{"game_id": a["id"], "name": "Azul", "difference": -1}]
+    stocks = {g["id"]: g["stock"] for g in client.get("/api/games").json()["items"]}
+    assert stocks == {a["id"]: 4, b["id"]: 2}
+    adj = client.get("/api/inventory/adjustments", headers=headers).json()["items"]
+    assert [(x["game_name"], x["previous_stock"], x["counted_stock"], x["difference"], x["unit_cost"], x["reason"]) for x in adj] == [
+        ("Azul", 5, 4, -1, 400000, "damaged")
+    ]
+    bad = client.post("/api/inventory/stocktake", headers=headers, json={"items": [{"game_id": a["id"], "counted": 1}, {"game_id": 999, "counted": 1}]})
+    assert bad.status_code == 404
+    assert {g["id"]: g["stock"] for g in client.get("/api/games").json()["items"]}[a["id"]] == 4  # all or nothing
+    assert client.post("/api/inventory/stocktake", json={"items": []}).status_code == 401
+
+    # Operating cost and revenue target are admin-only settings
+    client.put("/api/settings", headers=headers, json={"monthly_operating_cost": "1000000", "monthly_revenue_target": "20000000"})
+    assert "monthly_operating_cost" not in client.get("/api/settings").json()
+    assert client.get("/api/settings", headers=headers).json()["monthly_operating_cost"] == "1000000"
+
+
+def test_game_language_defaults_to_english(isolated_env) -> None:
+    client: TestClient = isolated_env["client"]
+    headers = isolated_env["headers"]
+    en = client.post("/api/games", headers=headers, json={"name": "Azul", "price": 1}).json()
+    zh = client.post("/api/games", headers=headers, json={"name": "Ito CN", "price": 1, "language": "zh"}).json()
+    assert en["language"] == "en" and zh["language"] == "zh"
+    assert client.put(f"/api/games/{en['id']}", headers=headers, json={"language": "de"}).json()["language"] == "de"
+    assert client.post("/api/games", headers=headers, json={"name": "X", "price": 1, "language": "jp"}).status_code == 422
+    assert {g["name"]: g["language"] for g in client.get("/api/games").json()["items"]} == {"Azul": "de", "Ito CN": "zh"}

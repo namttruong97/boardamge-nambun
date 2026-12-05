@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { SiteFooter, SiteHeader, prefersReducedMotion, useNightMode, type NavPath } from './components/PixelChrome';
+import { ConfirmHost } from './components/ConfirmDialog';
 import AdminPage from './pages/AdminPage';
 import HomePage from './pages/HomePage';
 import RulesPage from './pages/RulesPage';
@@ -47,7 +48,13 @@ export default function App() {
   };
 
   // The home page renders the shared pixel chrome itself (it adds the inventory bag to the header).
-  if (route === '/') return <HomePage onNavigate={navigate} />;
+  if (route === '/')
+    return (
+      <>
+        <HomePage onNavigate={navigate} />
+        <ConfirmHost />
+      </>
+    );
 
   return (
     <div className="nb-home flex min-h-screen flex-col">
@@ -58,6 +65,7 @@ export default function App() {
         {route === '/admin' && <AdminPage />}
       </main>
       <SiteFooter paused={prefersReducedMotion()} />
+      <ConfirmHost />
     </div>
   );
 }

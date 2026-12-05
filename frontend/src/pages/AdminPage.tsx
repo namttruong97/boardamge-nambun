@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   GameCombobox,
   MoneyInput,
@@ -16,8 +16,19 @@ import {
   type Customer,
   type GameCondition,
   type OrderItem,
+  ORDER_PERIOD_LABELS,
+  orderPeriodRange,
+  type OrderPeriod,
+  GAME_LANGUAGE_LABELS,
+  type GameLanguage,
 } from './admin/shared';
 import CustomersTab from './admin/CustomersTab';
+import InventoryInsights, { computeGameStats, type StockAdjustment } from './admin/InventoryInsights';
+import Stocktake from './admin/Stocktake';
+import ProfitInsights, { DEFAULT_MONTHLY_COST } from './admin/ProfitInsights';
+import type { PriceChange } from './admin/stockAdvice';
+import { setAdminToken } from '../adminSession';
+import { confirmDialog } from '../components/ConfirmDialog';
 
 
 async function sha256Hex(message: string): Promise<string> {
@@ -115,6 +126,7 @@ interface Game {
   incoming?: boolean;
   incoming_eta?: string;
   member_price?: number | null;
+  language?: GameLanguage;
 }
 
 interface GameFormState {
@@ -135,6 +147,9 @@ interface GameFormState {
   incoming: boolean;
   incoming_eta: string;
   member_price: string;
+  /** Arrival date of the opening stock (new games only). */
+  import_date: string;
+  language: GameLanguage;
 }
 
 interface InventoryImportItem {
@@ -170,6 +185,36 @@ interface OrderLineDraft {
   salePrice: string;
 }
 
+type InventorySortKey =
+  | 'name'
+  | 'condition'
+  | 'import_price'
+  | 'price'
+  | 'stock'
+  | 'sold'
+  | 'profit'
+  | 'idle'
+  | 'rating';
+
+/** First click on a column: biggest first for numbers, A→Z for text. */
+const INVENTORY_SORT_DESC_FIRST: Record<InventorySortKey, boolean> = {
+  name: false,
+  condition: false,
+  import_price: true,
+  price: true,
+  stock: true,
+  sold: true,
+  profit: true,
+  idle: true,
+  rating: true,
+};
+
+/** Today as YYYY-MM-DD on the admin's own clock (default for "Ngày nhập"). */
+const todayLocal = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
 let orderLineSeq = 0;
 const newOrderLine = (): OrderLineDraft => ({
   key: ++orderLineSeq,
@@ -202,6 +247,9 @@ interface ShopSettings {
   bgg_api_token: string;
   bgg_api_token_configured?: string;
   showcase_game_ids?: string;
+  /** Admin-only: estimated running costs per month and the monthly revenue goal (VND). */
+  monthly_operating_cost?: string;
+  monthly_revenue_target?: string;
 }
 
 interface BggSearchItem {
@@ -258,6 +306,8 @@ const EMPTY_GAME_FORM: GameFormState = {
   incoming: false,
   incoming_eta: '',
   member_price: '',
+  import_date: '',
+  language: 'en',
 };
 
 // --- Component ---
@@ -310,24 +360,43 @@ export default function AdminPage() {
   const [editingGame, setEditingGame] = useState<Game | null>(null);
   const [gameForm, setGameForm] = useState<GameFormState>(EMPTY_GAME_FORM);
   const [inventorySearch, setInventorySearch] = useState('');
+  const [inventoryPeriod, setInventoryPeriod] = useState<OrderPeriod>('all');
+  const [insightsOpen, setInsightsOpen] = useState(false);
+  const [profitOpen, setProfitOpen] = useState(false);
+  const [profitPeriod, setProfitPeriod] = useState<OrderPeriod>('all');
+  const closeProfit = useCallback(() => setProfitOpen(false), []);
+  const closeInsights = useCallback(() => setInsightsOpen(false), []);
+  const [inventorySort, setInventorySort] = useState<{ key: InventorySortKey; desc: boolean } | null>(null);
 
   // Tab 1: Import Stock Modal
   const [importTargetGame, setImportTargetGame] = useState<Game | null>(null);
   const [importQuantity, setImportQuantity] = useState('1');
   const [importUnitCost, setImportUnitCost] = useState('');
   const [importNote, setImportNote] = useState('');
+  const [importDate, setImportDate] = useState('');
 
   // Tab 2: New Order Form
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [priceChanges, setPriceChanges] = useState<PriceChange[]>([]);
+  const [adjustments, setAdjustments] = useState<StockAdjustment[]>([]);
+  const [stocktakeOpen, setStocktakeOpen] = useState(false);
+  const closeStocktake = useCallback(() => setStocktakeOpen(false), []);
   const [buyerName, setBuyerName] = useState('');
   const [buyerPhone, setBuyerPhone] = useState('');
   const [buyerFacebook, setBuyerFacebook] = useState('');
   const [buyerAddress, setBuyerAddress] = useState('');
   const [orderLines, setOrderLines] = useState<OrderLineDraft[]>(() => [newOrderLine()]);
+  const [editingOrder, setEditingOrder] = useState<{
+    ref: string;
+    code: string;
+    label: string;
+    heldQty: Map<string, number>;
+  } | null>(null);
+  const orderFormRef = useRef<HTMLDivElement>(null);
   const [orderNote, setOrderNote] = useState('');
 
   // Tab 2: Order history filters
-  const [orderMonthFilter, setOrderMonthFilter] = useState<string>('all');
+  const [orderMonthFilter, setOrderMonthFilter] = useState<OrderPeriod>('all');
   const [orderSearch, setOrderSearch] = useState('');
   const [orderConditionFilter, setOrderConditionFilter] = useState<'all' | GameCondition>('all');
   const [orderSort, setOrderSort] = useState<'newest' | 'oldest' | 'revenue' | 'profit'>('newest');
@@ -350,7 +419,7 @@ export default function AdminPage() {
         headers: { Authorization: `Bearer ${token}` },
       }).catch(() => {});
     }
-    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    setAdminToken(null);
     setIsAuthenticated(false);
     setPasscodeInput('');
     setStats(null);
@@ -360,7 +429,7 @@ export default function AdminPage() {
     async (currentRuleFilter: RuleStatusFilter) => {
       setIsLoadingData(true);
       try {
-        const [statsRes, gamesRes, importsRes, ordersRes, rulesRes, settingsRes, customersRes] =
+        const [statsRes, gamesRes, importsRes, ordersRes, rulesRes, settingsRes, customersRes, priceRes, adjRes] =
           await Promise.all([
             apiRequest<AdminStats>('/api/admin/stats'),
             apiRequest<Game[] | { items: Game[] }>('/api/games'),
@@ -369,6 +438,8 @@ export default function AdminPage() {
             apiRequest<{ items: RuleItem[] }>(`/api/admin/rules?status=${currentRuleFilter}`),
             apiRequest<ShopSettings>('/api/settings'),
             apiRequest<{ items: Customer[] }>('/api/customers'),
+            apiRequest<{ items: PriceChange[] }>('/api/games/price-changes'),
+            apiRequest<{ items: StockAdjustment[] }>('/api/inventory/adjustments'),
           ]);
 
         setStats(statsRes);
@@ -379,6 +450,8 @@ export default function AdminPage() {
         setImports(importsRes.items ?? []);
         setOrders(ordersRes.items ?? []);
         setCustomers(customersRes.items ?? []);
+        setPriceChanges(priceRes.items ?? []);
+        setAdjustments(adjRes.items ?? []);
 
         const rulesList = rulesRes.items ?? [];
         setRules(rulesList);
@@ -479,11 +552,11 @@ export default function AdminPage() {
           setIsAuthenticated(true);
           return loadAllData('pending');
         }
-        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+        setAdminToken(null);
         loadChallenge();
       })
       .catch(() => {
-        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+        setAdminToken(null);
         loadChallenge();
       })
       .finally(() => {
@@ -532,7 +605,7 @@ export default function AdminPage() {
         await loadChallenge();
         return;
       }
-      sessionStorage.setItem(TOKEN_STORAGE_KEY, res.token);
+      setAdminToken(res.token);
       setPasscodeInput('');
       setCaptchaInput('');
       setIsAuthenticated(true);
@@ -572,9 +645,72 @@ export default function AdminPage() {
     });
   }, [games, inventorySearch]);
 
+  const gameStats = useMemo(
+    () => computeGameStats(games, orders, imports, inventoryPeriod),
+    [games, orders, imports, inventoryPeriod],
+  );
+
+  const sortedGames = useMemo(() => {
+    if (!inventorySort) return filteredGames; // search relevance / newest first
+    const { key, desc } = inventorySort;
+    const value = (g: Game): number | string | null => {
+      const st = gameStats.get(g.id);
+      switch (key) {
+        case 'name':
+          return g.name.toLowerCase();
+        case 'condition':
+          return g.condition;
+        case 'import_price':
+          return Number(g.import_price ?? 0);
+        case 'price':
+          return Number(g.price ?? 0);
+        case 'stock':
+          return g.stock;
+        case 'sold':
+          return st?.sold ?? 0;
+        case 'profit':
+          return st?.profit ?? 0;
+        case 'idle':
+          return st?.idleDays ?? null; // out of stock: no "days unsold"
+        case 'rating':
+          return g.bgg_rating ?? null;
+      }
+    };
+    return [...filteredGames].sort((a, b) => {
+      const va = value(a);
+      const vb = value(b);
+      if (va === null && vb === null) return a.name.localeCompare(b.name);
+      if (va === null) return 1; // empty values always last
+      if (vb === null) return -1;
+      const cmp = typeof va === 'string' ? va.localeCompare(vb as string, 'vi') : va - (vb as number);
+      return (desc ? -cmp : cmp) || a.name.localeCompare(b.name);
+    });
+  }, [filteredGames, inventorySort, gameStats]);
+
+  const toggleInventorySort = (key: InventorySortKey) =>
+    setInventorySort((cur) =>
+      cur?.key === key ? { key, desc: !cur.desc } : { key, desc: INVENTORY_SORT_DESC_FIRST[key] },
+    );
+
+  const inventoryTh = (key: InventorySortKey, label: string, className: string) => (
+    <th className={className}>
+      <button
+        type="button"
+        onClick={() => toggleInventorySort(key)}
+        className="inline-flex items-center gap-1 uppercase hover:underline"
+        title="Bấm để sắp xếp"
+      >
+        {label}
+        <span className="text-[10px]">
+          {inventorySort?.key === key ? (inventorySort.desc ? '▼' : '▲') : '↕'}
+        </span>
+      </button>
+    </th>
+  );
+
   const openCreateGameModal = () => {
     setEditingGame(null);
-    setGameForm(EMPTY_GAME_FORM);
+    setGameForm({ ...EMPTY_GAME_FORM, import_date: todayLocal() });
     setBggQuery('');
     setBggResults([]);
     setIsGameModalOpen(true);
@@ -585,9 +721,11 @@ export default function AdminPage() {
     setBggQuery('');
     setBggResults([]);
     setGameForm({
+      import_date: '', // editing never records a new import
       name: game.name ?? '',
       slug: game.slug ?? '',
       condition: game.condition ?? 'new',
+      language: game.language ?? 'en',
       category: game.category ?? '',
       players: game.players ?? '',
       playtime: game.playtime ?? '',
@@ -695,6 +833,9 @@ export default function AdminPage() {
       incoming: gameForm.incoming,
       incoming_eta: gameForm.incoming ? gameForm.incoming_eta.trim() : '',
       member_price: gameForm.member_price === '' ? null : Number(gameForm.member_price),
+      language: gameForm.language,
+      // Only a new game records its opening stock as an import (with this date).
+      ...(editingGame ? {} : { import_date: gameForm.import_date || todayLocal() }),
     };
 
     setIsSubmitting(true);
@@ -722,7 +863,13 @@ export default function AdminPage() {
   };
 
   const handleDeleteGame = async (game: Game) => {
-    if (!window.confirm(`Bạn có chắc muốn xóa "${game.name}" khỏi kho?`)) return;
+    const ok = await confirmDialog({
+      title: `Xoá "${game.name}" khỏi kho?`,
+      message: 'Game sẽ biến mất khỏi cửa hàng, kèm lịch sử nhập kho và các đơn hàng của game này. Không hoàn tác được.',
+      confirmLabel: 'Xoá game',
+      danger: true,
+    });
+    if (!ok) return;
     setIsSubmitting(true);
     try {
       await apiRequest(`/api/games/${game.id}`, { method: 'DELETE' });
@@ -740,6 +887,7 @@ export default function AdminPage() {
     setImportQuantity('1');
     setImportUnitCost(String(Math.round(Number(game.import_price ?? 0))));
     setImportNote('');
+    setImportDate(todayLocal());
   };
 
   const handleImportSubmit = async (e: React.FormEvent) => {
@@ -761,6 +909,7 @@ export default function AdminPage() {
           quantity: qty,
           unit_cost: Number.isNaN(cost) ? 0 : cost,
           note: importNote.trim(),
+          import_date: importDate || todayLocal(),
         }),
       });
       showToast('success', `Đã nhập thêm ${qty} bộ "${importTargetGame.name}"`);
@@ -775,14 +924,7 @@ export default function AdminPage() {
 
   // --- Tab 2 Handlers: Orders ---
 
-  const inStockGames = useMemo(() => games.filter((g) => g.stock > 0), [games]);
 
-  const orderMonthKey = (value?: string) => {
-    if (!value) return '';
-    const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return '';
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  };
 
   const orderGroups = useMemo<OrderGroup[]>(() => {
     const map = new Map<string, OrderGroup>();
@@ -815,19 +957,12 @@ export default function AdminPage() {
     return Array.from(map.values());
   }, [orders]);
 
-  const orderMonths = useMemo(() => {
-    const keys = new Set<string>();
-    orderGroups.forEach((g) => {
-      const k = orderMonthKey(g.created_at);
-      if (k) keys.add(k);
-    });
-    return Array.from(keys).sort().reverse();
-  }, [orderGroups]);
-
   const filteredOrders = useMemo(() => {
     const q = normalizeSearch(orderSearch);
+    const [from, to] = orderPeriodRange(orderMonthFilter);
     const list = orderGroups.filter((g) => {
-      if (orderMonthFilter !== 'all' && orderMonthKey(g.created_at) !== orderMonthFilter) return false;
+      const t = new Date(g.created_at).getTime();
+      if (orderMonthFilter !== 'all' && (Number.isNaN(t) || t < from || t >= to)) return false;
       if (
         orderConditionFilter !== 'all' &&
         !g.lines.some((l) => l.game_condition === orderConditionFilter)
@@ -978,6 +1113,86 @@ export default function AdminPage() {
     setBuyerAddress(c.address);
   };
 
+  // --- Editing an existing order ---
+  // While editing, the units this order already holds count as available again (they are given
+  // back when the edit is saved), so games it sold out stay selectable.
+  const availableStock = (gameId: string) =>
+    (gameById.get(gameId)?.stock ?? 0) + (editingOrder?.heldQty.get(gameId) ?? 0);
+
+  const orderableGames = useMemo(
+    () =>
+      games.filter(
+        (g) => g.stock > 0 || (editingOrder?.heldQty.get(String(g.id)) ?? 0) > 0,
+      ),
+    [games, editingOrder],
+  );
+
+  const resetOrderForm = () => {
+    setBuyerName('');
+    setBuyerPhone('');
+    setBuyerFacebook('');
+    setBuyerAddress('');
+    setOrderNote('');
+    setOrderLines([newOrderLine()]);
+    setEditingOrder(null);
+  };
+
+  const startEditOrder = (group: OrderGroup) => {
+    const heldQty = new Map<string, number>();
+    for (const l of group.lines) {
+      heldQty.set(String(l.game_id), (heldQty.get(String(l.game_id)) ?? 0) + Number(l.quantity));
+    }
+    setEditingOrder({
+      ref: group.code.startsWith('#') ? group.code.slice(1) : group.code,
+      code: group.code,
+      label: group.phone ? customerDisplayName(group.buyer_name, group.phone) : group.buyer_name,
+      heldQty,
+    });
+    setBuyerName(group.buyer_name);
+    setBuyerPhone(group.phone || group.buyer_contact || '');
+    setBuyerFacebook(group.facebook_url);
+    setBuyerAddress(group.address);
+    setOrderNote(group.note || '');
+    setOrderLines(
+      group.lines.map((l) => ({
+        key: ++orderLineSeq,
+        gameId: String(l.game_id),
+        quantity: String(l.quantity),
+        salePrice: String(Math.round(Number(l.sale_price))),
+      })),
+    );
+    orderFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  // Cancel a whole order (entered by mistake): server deletes its lines and puts the stock back.
+  const handleCancelOrder = async (group: OrderGroup) => {
+    const ref = group.code.startsWith('#') ? group.code.slice(1) : group.code;
+    const items = group.lines.map((l) => `${l.game_name} +${l.quantity}`).join(', ');
+    const ok = await confirmDialog({
+      title: `Huỷ đơn của ${group.phone ? customerDisplayName(group.buyer_name, group.phone) : group.buyer_name}?`,
+      message: `Đơn bị xoá khỏi lịch sử (${formatCurrency(group.revenue)}) và tồn kho được cộng lại: ${items}. Thông tin khách hàng vẫn giữ nguyên. Không hoàn tác được.`,
+      confirmLabel: 'Huỷ đơn & hoàn kho',
+      cancelLabel: 'Giữ đơn',
+      danger: true,
+    });
+    if (!ok) return;
+    setIsSubmitting(true);
+    try {
+      const res = await apiRequest<{ restored: { name: string; quantity: number; stock: number }[] }>(
+        `/api/orders/${encodeURIComponent(ref)}`,
+        { method: 'DELETE' },
+      );
+      const back = res.restored.map((r) => `${r.name} +${r.quantity} (còn ${r.stock})`).join(', ');
+      showToast('success', `Đã huỷ đơn và hoàn kho: ${back}`);
+      if (editingOrder?.code === group.code) resetOrderForm();
+      await loadAllData(ruleFilter);
+    } catch (err) {
+      showToast('error', (err as Error).message || 'Không huỷ được đơn hàng');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     const { filled } = orderDraft;
@@ -1005,16 +1220,19 @@ export default function AdminPage() {
     }
     for (const [gameId, qty] of wanted) {
       const game = gameById.get(gameId);
-      if (game && qty > game.stock) {
-        showToast('error', `Không đủ tồn kho ${game.name} (còn ${game.stock}, cần ${qty}).`);
+      if (game && qty > availableStock(gameId)) {
+        showToast('error', `Không đủ tồn kho ${game.name} (còn ${availableStock(gameId)}, cần ${qty}).`);
         return;
       }
     }
 
     setIsSubmitting(true);
     try {
-      const res = await apiRequest<{ order_code: string }>('/api/orders', {
-        method: 'POST',
+      const editing = editingOrder;
+      const res = await apiRequest<{ order_code: string }>(
+        editing ? `/api/orders/${encodeURIComponent(editing.ref)}` : '/api/orders',
+        {
+        method: editing ? 'PUT' : 'POST',
         body: JSON.stringify({
           customer: {
             name: buyerName.trim(),
@@ -1029,20 +1247,18 @@ export default function AdminPage() {
             sale_price: Number(l.salePrice) || 0,
           })),
         }),
-      });
+        },
+      );
       showToast(
         'success',
-        `Đã tạo đơn ${res.order_code} (${filled.length} game) và trừ tồn kho!`,
+        editing
+          ? `Đã lưu đơn ${res.order_code} (${filled.length} game), tồn kho đã điều chỉnh theo đơn mới.`
+          : `Đã tạo đơn ${res.order_code} (${filled.length} game) và trừ tồn kho!`,
       );
-      setBuyerName('');
-      setBuyerPhone('');
-      setBuyerFacebook('');
-      setBuyerAddress('');
-      setOrderNote('');
-      setOrderLines([newOrderLine()]);
+      resetOrderForm();
       await loadAllData(ruleFilter);
     } catch (err) {
-      showToast('error', (err as Error).message || 'Không thể tạo đơn hàng');
+      showToast('error', (err as Error).message || (editingOrder ? 'Không lưu được đơn hàng' : 'Không thể tạo đơn hàng'));
     } finally {
       setIsSubmitting(false);
     }
@@ -1065,7 +1281,12 @@ export default function AdminPage() {
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (err) {
       win?.close();
-      showToast('error', (err as Error).message || 'Không mở được PDF');
+      showToast(
+        'error',
+        err instanceof TypeError
+          ? 'Không kết nối được máy chủ — server đang tắt hoặc mất mạng.'
+          : (err as Error).message || 'Không mở được PDF',
+      );
     }
   };
 
@@ -1122,7 +1343,13 @@ export default function AdminPage() {
   };
 
   const handleDeleteRule = async (rule: RuleItem) => {
-    if (!window.confirm(`Xóa bản dịch luật chơi "${rule.game_name}"?`)) return;
+    const ok = await confirmDialog({
+      title: `Xoá bản dịch "${rule.game_name}"?`,
+      message: 'File PDF bản dịch cũng bị xoá khỏi máy chủ. Không hoàn tác được.',
+      confirmLabel: 'Xoá bản dịch',
+      danger: true,
+    });
+    if (!ok) return;
     setIsSubmitting(true);
     try {
       await apiRequest(`/api/admin/rules/${rule.id}`, {
@@ -1455,6 +1682,34 @@ export default function AdminPage() {
       {/* TAB 1: KHO & HÀNG HÓA */}
       {activeTab === 'inventory' && (
         <div className="space-y-8">
+          {stocktakeOpen && (
+            <Stocktake
+              games={games}
+              adjustments={adjustments}
+              onClose={closeStocktake}
+              onSaved={() => loadAllData(ruleFilter)}
+              showToast={showToast}
+            />
+          )}
+
+          {insightsOpen && (
+            <InventoryInsights
+              games={games}
+              orders={orders}
+              stats={gameStats}
+              period={inventoryPeriod}
+              onPeriodChange={setInventoryPeriod}
+              onPickGame={(name) => setInventorySearch(name)}
+              onClose={closeInsights}
+              imports={imports}
+              adjustments={adjustments}
+              onOpenStocktake={() => setStocktakeOpen(true)}
+              priceChanges={priceChanges}
+              onChanged={() => loadAllData(ruleFilter)}
+              showToast={showToast}
+            />
+          )}
+
           {/* Toolbar */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <input
@@ -1464,13 +1719,43 @@ export default function AdminPage() {
               placeholder="Tìm theo tên game, thể loại..."
               className="w-full sm:w-80 px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
             />
-            <button
-              type="button"
-              onClick={openCreateGameModal}
-              className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold shadow-sm transition-colors"
-            >
-              + Thêm boardgame mới
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              {inventorySort && (
+                <button
+                  type="button"
+                  onClick={() => setInventorySort(null)}
+                  className="px-3 py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold"
+                >
+                  Bỏ sắp xếp
+                </button>
+              )}
+              {inventoryPeriod !== 'all' && (
+                <span className="text-xs text-stone-500">
+                  Cột Đã bán / Lợi nhuận: <b>{ORDER_PERIOD_LABELS[inventoryPeriod]}</b>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setStocktakeOpen(true)}
+                className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 text-sm font-semibold"
+              >
+                📋 Kiểm kê
+              </button>
+              <button
+                type="button"
+                onClick={() => setInsightsOpen(true)}
+                className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 text-sm font-semibold"
+              >
+                📊 Phân tích kho
+              </button>
+              <button
+                type="button"
+                onClick={openCreateGameModal}
+                className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold shadow-sm transition-colors"
+              >
+                + Thêm boardgame mới
+              </button>
+            </div>
           </div>
 
           {/* Games Table */}
@@ -1479,24 +1764,29 @@ export default function AdminPage() {
               <table className="min-w-full divide-y divide-stone-200 text-sm">
                 <thead className="bg-stone-50 text-stone-600 font-semibold">
                   <tr>
-                    <th className="px-4 py-3 text-left w-full">Boardgame</th>
-                    <th className="px-4 py-3 text-left whitespace-nowrap w-px">Tình trạng</th>
-                    <th className="px-4 py-3 text-right whitespace-nowrap w-px">Giá nhập</th>
-                    <th className="px-4 py-3 text-right whitespace-nowrap w-px">Giá bán</th>
-                    <th className="px-2.5 py-3 text-center whitespace-nowrap w-px">Tồn kho</th>
-                    <th className="px-3 py-3 text-center whitespace-nowrap w-px">Rating</th>
-                    <th className="px-4 py-3 text-right whitespace-nowrap w-px">Thao tác</th>
+                    {inventoryTh('name', 'Boardgame', 'px-4 py-3 text-left w-full min-w-[14rem]')}
+                    {inventoryTh('condition', 'Tình trạng', 'px-3 py-3 text-left whitespace-nowrap w-px')}
+                    {inventoryTh('import_price', 'Giá nhập', 'px-3 py-3 text-right whitespace-nowrap w-px')}
+                    {inventoryTh('price', 'Giá bán', 'px-3 py-3 text-right whitespace-nowrap w-px')}
+                    {inventoryTh('stock', 'Tồn kho', 'px-2.5 py-3 text-center whitespace-nowrap w-px')}
+                    {inventoryTh('sold', 'Đã bán', 'px-3 py-3 text-center whitespace-nowrap w-px')}
+                    {inventoryTh('profit', 'Lợi nhuận', 'px-3 py-3 text-right whitespace-nowrap w-px')}
+                    {inventoryTh('idle', 'Chưa bán', 'px-3 py-3 text-center whitespace-nowrap w-px')}
+                    {inventoryTh('rating', 'Rating', 'px-3 py-3 text-center whitespace-nowrap w-px')}
+                    <th className="px-3 py-3 text-center whitespace-nowrap w-px">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
-                  {filteredGames.length === 0 ? (
+                  {sortedGames.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-stone-500">
+                      <td colSpan={10} className="px-4 py-8 text-center text-stone-500">
                         Chưa có boardgame nào khớp tìm kiếm.
                       </td>
                     </tr>
                   ) : (
-                    filteredGames.map((game) => (
+                    sortedGames.map((game) => {
+                      const st = gameStats.get(game.id);
+                      return (
                       <tr key={game.id} className="hover:bg-stone-50/70">
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
@@ -1511,13 +1801,18 @@ export default function AdminPage() {
                                 BG
                               </div>
                             )}
-                            <div>
-                              <div className="font-semibold text-stone-900">{game.name}</div>
-                              <div className="text-xs text-stone-500">
-                                {[game.category, game.players, game.playtime]
-                                  .filter(Boolean)
-                                  .join(' • ') || game.slug}
+                            <div className="min-w-0">
+                              <div className="font-semibold text-stone-900 line-clamp-1" title={game.name}>
+                                {game.name}
                               </div>
+                              {(() => {
+                                const sub = [game.category, game.players, game.playtime].filter(Boolean).join(' • ') || game.slug;
+                                return (
+                                  <div className="text-xs text-stone-500 line-clamp-1" title={sub}>
+                                    {sub}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </div>
                         </td>
@@ -1531,6 +1826,11 @@ export default function AdminPage() {
                           >
                             {game.condition === 'new' ? 'Mới' : 'Cũ (2nd)'}
                           </span>
+                          {game.language && game.language !== 'en' && (
+                            <div className="mt-1 text-[11px] font-semibold text-sky-700">
+                              {GAME_LANGUAGE_LABELS[game.language] ?? game.language}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-right text-stone-600 whitespace-nowrap">
                           {formatCurrency(game.import_price)}
@@ -1549,7 +1849,7 @@ export default function AdminPage() {
                               className="mb-1 block whitespace-nowrap px-2 py-0.5 text-xs font-semibold bg-emerald-500 text-white"
                               title={game.incoming_eta ? `Dự kiến về: ${game.incoming_eta}` : undefined}
                             >
-                              Đang về{game.incoming_eta ? ` · ${game.incoming_eta}` : ''}
+                              Đang về
                             </span>
                           )}
                           <span
@@ -1564,6 +1864,41 @@ export default function AdminPage() {
                             {game.stock}
                           </span>
                         </td>
+                        <td className="px-3 py-3 text-center whitespace-nowrap">
+                          {st && st.sold > 0 ? (
+                            <span className="font-semibold text-stone-900">{st.sold}</span>
+                          ) : (
+                            <span className="text-stone-400">0</span>
+                          )}
+                          {st && st.sellThrough !== null && st.sold > 0 && (
+                            <div className="text-[11px] text-stone-500" title="Tỉ lệ bán: đã bán / (đã bán + tồn)">
+                              {Math.round(st.sellThrough * 100)}%
+                            </div>
+                          )}
+                        </td>
+                        <td
+                          className={`px-3 py-3 text-right whitespace-nowrap font-semibold ${
+                            (st?.profit ?? 0) > 0 ? 'text-emerald-700' : (st?.profit ?? 0) < 0 ? 'text-rose-600' : 'text-stone-400'
+                          }`}
+                        >
+                          {st && st.profit !== 0 ? formatCurrency(st.profit) : '—'}
+                        </td>
+                        <td className="px-3 py-3 text-center whitespace-nowrap">
+                          {st?.idleDays != null ? (
+                            <span
+                              className={`text-xs font-semibold ${
+                                st.idleDays >= 60 ? 'text-rose-600' : st.idleDays >= 30 ? 'text-amber-700' : 'text-stone-600'
+                              }`}
+                              title={`Nhập gần nhất: ${formatDay(st.lastStockedAt)} · ${
+                                st.lastSoldAt ? `bán gần nhất: ${formatDay(st.lastSoldAt)}` : 'chưa bán bộ nào'
+                              }`}
+                            >
+                              {st.idleDays} ngày
+                            </span>
+                          ) : (
+                            <span className="text-stone-400" title="Hết hàng">—</span>
+                          )}
+                        </td>
                         <td className="px-4 py-3 text-center text-stone-700">
                           {game.bgg_rating != null ? (
                             <span className="font-medium text-amber-700">
@@ -1574,32 +1909,40 @@ export default function AdminPage() {
                           )}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-3">
+                          {/* Icon buttons in one row keep each game on a short row; names are in the tooltips. */}
+                          <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => openEditGameModal(game)}
-                              className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-medium"
+                              title="Sửa thông tin game"
+                              aria-label={`Sửa ${game.name}`}
+                              className="grid h-8 w-8 place-items-center rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700"
                             >
-                              Sửa
+                              <i className="fa-solid fa-pen text-[12px]" aria-hidden="true" />
                             </button>
                             <button
                               type="button"
                               onClick={() => openImportModal(game)}
-                              className="whitespace-nowrap px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-medium"
+                              title="Nhập thêm hàng"
+                              aria-label={`Nhập thêm ${game.name}`}
+                              className="grid h-8 w-8 place-items-center rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700"
                             >
-                              Nhập thêm
+                              <i className="fa-solid fa-plus text-[13px]" aria-hidden="true" />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleDeleteGame(game)}
-                              className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium"
+                              title="Xoá game"
+                              aria-label={`Xoá ${game.name}`}
+                              className="grid h-8 w-8 place-items-center rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700"
                             >
-                              Xóa
+                              <i className="fa-solid fa-trash-can text-[12px]" aria-hidden="true" />
                             </button>
                           </div>
                         </td>
                       </tr>
-                    ))
+                          );
+                    })
                   )}
                 </tbody>
               </table>
@@ -1657,11 +2000,36 @@ export default function AdminPage() {
 
       {/* TAB 2: ĐƠN HÀNG (AI MUA) */}
       {activeTab === 'orders' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)]">
           {/* New Order Form */}
-          <div className="lg:col-span-1">
-            <div className="bg-white rounded-2xl border border-stone-200 shadow-sm p-5">
-              <h2 className="text-lg font-bold text-stone-900 mb-4">Ghi nhận khách mua</h2>
+          <div className="min-w-0">
+            <div
+              ref={orderFormRef}
+              className={`bg-white rounded-2xl border shadow-sm p-5 scroll-mt-24 ${
+                editingOrder ? 'border-amber-400 ring-2 ring-amber-300' : 'border-stone-200'
+              }`}
+            >
+              <h2 className="text-lg font-bold text-stone-900 mb-4">
+                {editingOrder ? 'Sửa đơn hàng' : 'Ghi nhận khách mua'}
+              </h2>
+              {editingOrder && (
+                <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-stone-800">
+                  <div>
+                    Đang sửa đơn <b>{editingOrder.code.startsWith('#') ? 'cũ' : editingOrder.code}</b> của{' '}
+                    <b>{editingOrder.label}</b>.
+                  </div>
+                  <div className="mt-0.5 text-stone-600">
+                    Khi lưu, kho được hoàn lại theo đơn cũ rồi trừ theo đơn mới. Ngày tạo và mã đơn giữ nguyên.
+                  </div>
+                  <button
+                    type="button"
+                    onClick={resetOrderForm}
+                    className="mt-1.5 font-semibold text-rose-600 hover:underline"
+                  >
+                    ✕ Huỷ sửa, quay lại tạo đơn mới
+                  </button>
+                </div>
+              )}
               <form onSubmit={handleCreateOrder} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3">
                   <div>
@@ -1800,12 +2168,12 @@ export default function AdminPage() {
                             onChange={(id) => handleSelectLineGame(line.key, id)}
                             placeholder="Gõ tên game để tìm..."
                             emptyText="Không có game còn hàng khớp tên này."
-                            options={inStockGames
+                            options={orderableGames
                               .filter((g) => !takenElsewhere.has(String(g.id)))
                               .map((g) => ({
                                 id: g.id,
                                 label: g.name,
-                                hint: `${g.condition === 'new' ? 'Mới' : 'Cũ'} · Còn ${g.stock} · ${formatCurrency(g.price)}`,
+                                hint: `${g.condition === 'new' ? 'Mới' : 'Cũ'} · Còn ${availableStock(String(g.id))} · ${formatCurrency(g.price)}`,
                               }))}
                           />
                           <div className="grid grid-cols-[5rem_1fr] gap-2">
@@ -1816,7 +2184,7 @@ export default function AdminPage() {
                               <input
                                 type="number"
                                 min={1}
-                                max={game?.stock}
+                                max={game ? availableStock(line.gameId) : undefined}
                                 value={line.quantity}
                                 onChange={(e) => updateOrderLine(line.key, { quantity: e.target.value })}
                                 className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
@@ -1834,8 +2202,13 @@ export default function AdminPage() {
                             </div>
                           </div>
                           {game && (
-                            <div className="flex justify-between text-xs text-stone-500">
-                              <span>Còn {game.stock} trong kho</span>
+                            <div className="flex flex-wrap justify-between gap-x-3 text-xs text-stone-500">
+                              <span>
+                                Còn {availableStock(line.gameId)} trong kho
+                                {editingOrder?.heldQty.get(line.gameId)
+                                  ? ` (gồm ${editingOrder.heldQty.get(line.gameId)} của đơn này)`
+                                  : ''}
+                              </span>
                               <span>
                                 Thành tiền:{' '}
                                 <b className="text-stone-800">{formatCurrency(lineTotal)}</b>
@@ -1896,17 +2269,29 @@ export default function AdminPage() {
                   disabled={isSubmitting}
                   className="w-full py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-semibold shadow-sm transition-colors"
                 >
-                  {isSubmitting ? 'Đang lưu...' : 'Tạo đơn & Trừ tồn kho'}
+                  {isSubmitting ? 'Đang lưu...' : editingOrder ? 'Lưu thay đổi đơn' : 'Tạo đơn & Trừ tồn kho'}
                 </button>
               </form>
             </div>
           </div>
 
           {/* Orders History Table */}
-          <div className="lg:col-span-2">
+          <div className="min-w-0">
             <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-stone-200 bg-stone-50/70 flex items-center justify-between">
                 <h2 className="text-base font-bold text-stone-900">Lịch sử đơn hàng</h2>
+                <span className="ml-auto mr-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfitPeriod(orderMonthFilter); // start from the period the table is filtered on
+                      setProfitOpen(true);
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 text-xs font-semibold"
+                  >
+                    💹 Phân tích lợi nhuận
+                  </button>
+                </span>
                 <span className="text-xs font-medium text-stone-500">
                   {hasOrderFilter
                     ? `Hiển thị ${filteredOrders.length} / ${orderGroups.length} đơn`
@@ -1916,21 +2301,17 @@ export default function AdminPage() {
               <div className="px-5 py-4 border-b border-stone-200 space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">Tháng</label>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Thời gian</label>
                     <select
                       value={orderMonthFilter}
-                      onChange={(e) => setOrderMonthFilter(e.target.value)}
+                      onChange={(e) => setOrderMonthFilter(e.target.value as OrderPeriod)}
                       className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
                     >
-                      <option value="all">Tất cả các tháng</option>
-                      {orderMonths.map((m) => {
-                        const [y, mo] = m.split('-');
-                        return (
-                          <option key={m} value={m}>
-                            Tháng {Number(mo)}/{y}
-                          </option>
-                        );
-                      })}
+                      {(Object.keys(ORDER_PERIOD_LABELS) as OrderPeriod[]).map((p) => (
+                        <option key={p} value={p}>
+                          {ORDER_PERIOD_LABELS[p]}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -2004,12 +2385,12 @@ export default function AdminPage() {
                 <table className="min-w-full divide-y divide-stone-200 text-sm">
                   <thead className="bg-stone-50 text-stone-600 font-semibold">
                     <tr>
-                      <th className="px-4 py-3 text-left">Khách hàng</th>
-                      <th className="px-4 py-3 text-left">Boardgame</th>
-                      <th className="px-4 py-3 text-center">SL</th>
-                      <th className="px-4 py-3 text-right">Tiền thu</th>
-                      <th className="px-4 py-3 text-right">Lợi nhuận</th>
-                      <th className="px-4 py-3 text-left">Ngày tạo</th>
+                      <th className="px-4 py-3 text-left w-[55%] min-w-[17rem]">Khách hàng</th>
+                      <th className="px-4 py-3 text-left min-w-[10rem]">Boardgame</th>
+                      <th className="px-4 py-3 text-center w-px whitespace-nowrap">SL</th>
+                      <th className="px-4 py-3 text-right w-px whitespace-nowrap">Tiền thu</th>
+                      <th className="px-4 py-3 text-right w-px whitespace-nowrap">Lợi nhuận</th>
+                      <th className="px-4 py-3 text-left w-px whitespace-nowrap">Ngày tạo</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
@@ -2023,7 +2404,12 @@ export default function AdminPage() {
                       </tr>
                     ) : (
                       filteredOrders.map((group) => (
-                        <tr key={group.code} className="hover:bg-stone-50/70 align-top">
+                        <tr
+                          key={group.code}
+                          className={`align-top ${
+                            editingOrder?.code === group.code ? 'bg-amber-50' : 'hover:bg-stone-50/70'
+                          }`}
+                        >
                           <td className="px-4 py-3">
                             <div className="font-semibold text-stone-900">
                               {group.phone
@@ -2071,11 +2457,11 @@ export default function AdminPage() {
                             </ul>
                           </td>
                           <td className="px-4 py-3 text-center font-medium">{group.units}</td>
-                          <td className="px-4 py-3 text-right font-semibold text-stone-900">
+                          <td className="px-4 py-3 text-right font-semibold text-stone-900 whitespace-nowrap">
                             {formatCurrency(group.revenue)}
                           </td>
                           <td
-                            className={`px-4 py-3 text-right font-semibold ${
+                            className={`px-4 py-3 text-right font-semibold whitespace-nowrap ${
                               group.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'
                             }`}
                           >
@@ -2084,8 +2470,28 @@ export default function AdminPage() {
                           <td className="px-4 py-3 text-xs text-stone-500 whitespace-nowrap">
                             <div>{formatDate(group.created_at)}</div>
                             {!group.code.startsWith('#') && (
-                              <div className="font-mono text-stone-400">{group.code}</div>
+                              <div className="text-[11px] tracking-normal text-stone-400">{group.code}</div>
                             )}
+                            <div className="mt-1.5 flex gap-3">
+                              <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => startEditOrder(group)}
+                                className="text-xs font-semibold text-amber-700 hover:underline disabled:opacity-50"
+                                title="Mở đơn trong form bên trái để sửa"
+                              >
+                                ✎ Sửa
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => handleCancelOrder(group)}
+                                className="text-xs font-semibold text-rose-600 hover:underline disabled:opacity-50"
+                                title="Huỷ đơn nhập sai — tồn kho được cộng lại"
+                              >
+                                ✕ Huỷ đơn
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -2096,6 +2502,38 @@ export default function AdminPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {profitOpen && (
+        <ProfitInsights
+          orders={orders}
+          customers={customers}
+          games={games}
+          imports={imports}
+          priceChanges={priceChanges}
+          monthlyCost={
+            settings.monthly_operating_cost !== undefined && settings.monthly_operating_cost !== ''
+              ? Number(settings.monthly_operating_cost)
+              : DEFAULT_MONTHLY_COST
+          }
+          revenueTarget={Number(settings.monthly_revenue_target || 0)}
+          onSaveSetting={async (key, value) => {
+            try {
+              const res = await apiRequest<ShopSettings>('/api/settings', {
+                method: 'PUT',
+                body: JSON.stringify({ [key]: String(Math.round(value)) }),
+              });
+              setSettings((s) => ({ ...s, ...res }));
+              showToast('success', 'Đã lưu.');
+            } catch (err) {
+              showToast('error', (err as Error).message || 'Không lưu được');
+              throw err;
+            }
+          }}
+          period={profitPeriod}
+          onPeriodChange={setProfitPeriod}
+          onClose={closeProfit}
+        />
       )}
 
       {/* TAB 3: KHÁCH HÀNG & HỘI VIÊN */}
@@ -2334,7 +2772,7 @@ export default function AdminPage() {
               ) : visibleGames.length === 0 ? (
                 <p className="p-8 text-center text-sm text-stone-500">Không tìm thấy game phù hợp.</p>
               ) : (
-                <ul className="divide-y divide-stone-100">
+                <ul className="max-h-[70vh] overflow-y-auto divide-y divide-stone-100">
                   {visibleGames.map((g) => {
                     const order = showcaseIds.indexOf(g.id);
                     const checked = order >= 0;
@@ -2700,6 +3138,21 @@ export default function AdminPage() {
                 </div>
 
                 <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Ngôn ngữ</label>
+                  <select
+                    value={gameForm.language}
+                    onChange={(e) => setGameForm((f) => ({ ...f, language: e.target.value as GameLanguage }))}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  >
+                    {(Object.keys(GAME_LANGUAGE_LABELS) as GameLanguage[]).map((lang) => (
+                      <option key={lang} value={lang}>
+                        {GAME_LANGUAGE_LABELS[lang]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
                   <label className="block text-xs font-semibold text-stone-700 mb-1">Thể loại</label>
                   <input
                     type="text"
@@ -2757,6 +3210,20 @@ export default function AdminPage() {
                     className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
+
+                {!editingGame && (
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Ngày nhập</label>
+                    <input
+                      type="date"
+                      value={gameForm.import_date}
+                      max={todayLocal()}
+                      onChange={(e) => setGameForm((f) => ({ ...f, import_date: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                    <p className="mt-0.5 text-[11px] text-stone-500">Ghi vào lịch sử nhập kho khi tồn kho &gt; 0.</p>
+                  </div>
+                )}
 
                 <div className="sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
                   <label className="flex items-center gap-2 text-sm font-semibold text-emerald-800">
@@ -2943,6 +3410,20 @@ export default function AdminPage() {
                   required
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">Ngày nhập</label>
+                <input
+                  type="date"
+                  value={importDate}
+                  max={todayLocal()}
+                  onChange={(e) => setImportDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+                <p className="mt-0.5 text-[11px] text-stone-500">
+                  Đợt nhập mới tính lại &quot;số ngày chưa bán&quot; từ ngày này.
+                </p>
               </div>
 
               <div>

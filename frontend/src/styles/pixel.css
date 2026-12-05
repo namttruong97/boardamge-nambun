@@ -666,3 +666,33 @@ html.nb-theme-fade body *::after {
     box-shadow 1.8s ease 0.5s,
     filter 1.8s ease 0.5s !important;
 }
+
+/* Insight charts (admin): colours validated against the cream (day) and navy (night) surfaces. */
+.nb-viz {
+  --viz-1: #257de0; /* revenue, units */
+  --viz-2: #008a17; /* profit */
+  --viz-3: #f47230; /* capital tied up (bars always print their value: < 3:1 on cream) */
+  --viz-grid: rgba(42, 36, 69, 0.12);
+  --viz-axis: rgba(42, 36, 69, 0.45);
+  --viz-muted: #6e6279;
+  --viz-hover: rgba(42, 36, 69, 0.06);
+  /* Sequential blue ramp for ordered bands (cheap -> expensive): one hue, light -> dark. */
+  --viz-seq-1: #a9cdf4;
+  --viz-seq-2: #6aa7ea;
+  --viz-seq-3: #2f7fd8;
+  --viz-seq-4: #1b4f94;
+}
+html.nb-night .nb-viz {
+  --viz-1: #338ced;
+  --viz-2: #0aac23;
+  --viz-3: #e76624;
+  --viz-grid: rgba(255, 246, 224, 0.12);
+  --viz-axis: rgba(255, 246, 224, 0.4);
+  --viz-muted: #b8b2d0;
+  --viz-hover: rgba(255, 246, 224, 0.06);
+  /* On the dark surface magnitude reads as lighter, so the ramp runs dark -> light. */
+  --viz-seq-1: #24508f;
+  --viz-seq-2: #3277cc;
+  --viz-seq-3: #6aa7ea;
+  --viz-seq-4: #b5d5f7;
+}

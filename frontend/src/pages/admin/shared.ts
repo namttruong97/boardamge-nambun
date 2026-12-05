@@ -1,6 +1,8 @@
 /** Helpers and types shared by the admin page and its tabs. */
 
-export const TOKEN_STORAGE_KEY = 'nambun_admin_token';
+import { ADMIN_TOKEN_KEY } from '../../adminSession';
+
+export const TOKEN_STORAGE_KEY = ADMIN_TOKEN_KEY;
 
 export type GameCondition = 'new' | 'used';
 
@@ -71,6 +73,45 @@ export function formatDate(value?: string): string {
   });
 }
 
+type ErrorBody = { detail?: unknown; message?: string; error?: string };
+
+/** Readable Vietnamese message for a failed API response. */
+async function describeError(res: Response): Promise<string> {
+  let body: ErrorBody | null = null;
+  try {
+    body = (await res.json()) as ErrorBody;
+  } catch {
+    // not JSON (e.g. a proxy error page)
+  }
+  const detail = body?.detail;
+  if (typeof detail === 'string' && detail) return detail;
+  if (Array.isArray(detail) && detail.length) {
+    // FastAPI validation errors: [{loc: [...], msg: "..."}]
+    const parts = detail.map((d: { loc?: unknown[]; msg?: string }) => {
+      const field = Array.isArray(d.loc) ? d.loc.filter((x) => x !== 'body').join(' › ') : '';
+      return field ? `${field}: ${d.msg ?? ''}` : (d.msg ?? '');
+    });
+    return `Dữ liệu không hợp lệ (${parts.join('; ')})`;
+  }
+  if (body?.message || body?.error) return (body.message || body.error) as string;
+  switch (res.status) {
+    case 401:
+      return 'Phiên đăng nhập đã hết hạn — hãy đăng nhập lại.';
+    case 413:
+      return 'Dữ liệu gửi lên quá lớn.';
+    case 429:
+      return 'Thao tác quá nhanh, hãy đợi một chút rồi thử lại.';
+    case 502:
+    case 503:
+    case 504:
+      return `Máy chủ đang khởi động lại hoặc không phản hồi (lỗi ${res.status}). Hãy thử lại sau vài giây.`;
+    default:
+      return res.status >= 500
+        ? `Máy chủ gặp lỗi (lỗi ${res.status}). Thao tác chưa được lưu.`
+        : `Lỗi ${res.status}`;
+  }
+}
+
 export async function apiRequest<T>(
   url: string,
   options: RequestInit = {},
@@ -85,20 +126,21 @@ export async function apiRequest<T>(
     headers.set('Authorization', `Bearer ${activeToken}`);
   }
 
-  const res = await fetch(url, {
-    ...options,
-    headers,
-  });
+  const method = (options.method ?? 'GET').toUpperCase();
+  let res: Response;
+  try {
+    res = await fetch(url, { ...options, headers });
+  } catch {
+    // fetch() only throws when no answer came back at all (server down, offline, blocked).
+    throw new Error(
+      method === 'GET'
+        ? 'Không kết nối được máy chủ — server đang tắt hoặc mất mạng. Hãy thử lại sau.'
+        : 'Không kết nối được máy chủ — server đang tắt hoặc mất mạng. Thao tác CHƯA được lưu, hãy thử lại.',
+    );
+  }
 
   if (!res.ok) {
-    let message = `Lỗi ${res.status}`;
-    try {
-      const data = (await res.json()) as { detail?: string; message?: string; error?: string };
-      message = data.detail || data.message || data.error || message;
-    } catch {
-      // ignore non-json error body
-    }
-    const err = new Error(message) as Error & { status?: number };
+    const err = new Error(await describeError(res)) as Error & { status?: number };
     err.status = res.status;
     throw err;
   }
@@ -108,3 +150,92 @@ export async function apiRequest<T>(
   }
   return (await res.json()) as T;
 }
+
+// --- Reporting periods (orders history, inventory insights) ---
+
+export type OrderPeriod = 'all' | 'this_month' | 'last_month' | '3m' | '6m' | 'this_year' | 'last_year';
+
+export const ORDER_PERIOD_LABELS: Record<OrderPeriod, string> = {
+  all: 'Tất cả thời gian',
+  this_month: 'Tháng này',
+  last_month: 'Tháng trước',
+  '3m': '3 tháng gần nhất',
+  '6m': '6 tháng gần nhất',
+  this_year: 'Năm nay',
+  last_year: 'Năm trước',
+};
+
+/** [from, to) in ms for a period, on the admin's own clock. "3 / 6 tháng gần nhất" include this month. */
+export function orderPeriodRange(period: OrderPeriod, now = new Date()): [number, number] {
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const at = (year: number, month: number) => new Date(year, month, 1).getTime();
+  switch (period) {
+    case 'this_month':
+      return [at(y, m), at(y, m + 1)];
+    case 'last_month':
+      return [at(y, m - 1), at(y, m)];
+    case '3m':
+      return [at(y, m - 2), at(y, m + 1)];
+    case '6m':
+      return [at(y, m - 5), at(y, m + 1)];
+    case 'this_year':
+      return [at(y, 0), at(y + 1, 0)];
+    case 'last_year':
+      return [at(y - 1, 0), at(y, 0)];
+    default:
+      return [-Infinity, Infinity];
+  }
+}
+
+/**
+ * The period just before `period`, for "▲12% vs previous". Periods still running (this month,
+ * last 3 / 6 months, this year) are compared with the SAME elapsed stretch of the previous one
+ * (5 days into this month vs the first 5 days of last month), so a young period is not judged
+ * against a full one. null for "all".
+ */
+export function previousPeriodRange(period: OrderPeriod, now = new Date()): [number, number] | null {
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const at = (year: number, month: number) => new Date(year, month, 1).getTime();
+  const running = (curStart: number, prevStart: number, prevEnd: number): [number, number] => [
+    prevStart,
+    Math.min(prevEnd, prevStart + (now.getTime() - curStart)),
+  ];
+  switch (period) {
+    case 'this_month':
+      return running(at(y, m), at(y, m - 1), at(y, m));
+    case 'last_month':
+      return [at(y, m - 2), at(y, m - 1)];
+    case '3m':
+      return running(at(y, m - 2), at(y, m - 5), at(y, m - 2));
+    case '6m':
+      return running(at(y, m - 5), at(y, m - 11), at(y, m - 5));
+    case 'this_year':
+      return running(at(y, 0), at(y - 1, 0), at(y, 0));
+    case 'last_year':
+      return [at(y - 2, 0), at(y - 1, 0)];
+    default:
+      return null;
+  }
+}
+
+export const PREVIOUS_PERIOD_LABEL: Record<OrderPeriod, string> = {
+  all: '',
+  this_month: 'cùng kỳ tháng trước',
+  last_month: 'tháng trước đó',
+  '3m': 'cùng kỳ 3 tháng trước',
+  '6m': 'cùng kỳ 6 tháng trước',
+  this_year: 'cùng kỳ năm trước',
+  last_year: 'năm trước đó',
+};
+
+/** Language of a game's edition (games.language). English is the default. */
+export type GameLanguage = 'en' | 'zh' | 'fr' | 'de' | 'it';
+export const GAME_LANGUAGE_LABELS: Record<GameLanguage, string> = {
+  en: 'Tiếng Anh',
+  zh: 'Tiếng Trung',
+  fr: 'Tiếng Pháp',
+  de: 'Tiếng Đức',
+  it: 'Tiếng Ý',
+};

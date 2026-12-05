@@ -18,7 +18,7 @@ How values are merged
   it (or new orders/imports still point at a game) it is kept, so nothing is lost.
 * Orders and stock imports are append-only logs: new rows from both sides are all kept.
 
-Tables synced: games, customers, stock_imports, orders, translated_rules, settings.
+Tables synced: games, customers, stock_imports, orders, price_changes, stock_adjustments, translated_rules, settings.
 Customers are matched by phone number.
 Per-machine tables left untouched: admin_sessions, translation_uploads.
 """
@@ -33,13 +33,15 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
 SIDES = ("local", "vps")
-LOG_TABLES = ("orders", "stock_imports")
+LOG_TABLES = ("orders", "stock_imports", "price_changes", "stock_adjustments")
 PARENT_TABLES = ("games", "customers")
-ROW_TABLES = ("games", "customers", "translated_rules", "orders", "stock_imports")
+ROW_TABLES = ("games", "customers", "translated_rules", "orders", "stock_imports", "price_changes", "stock_adjustments")
 # Foreign keys of log rows: column -> parent table (remapped to the merged ids).
 FOREIGN_KEYS = {
     "orders": {"game_id": "games", "customer_id": "customers"},
     "stock_imports": {"game_id": "games"},
+    "price_changes": {"game_id": "games"},
+    "stock_adjustments": {"game_id": "games"},
 }
 ALL_FK_COLUMNS = {col for fks in FOREIGN_KEYS.values() for col in fks}
 PATH_COLUMNS = ("input_path", "output_path")
@@ -187,6 +189,10 @@ def _label(table: str, row: Row) -> str:
         return f"khách '{row.get('name')}' ({row.get('phone')})"
     if table == "orders":
         return f"đơn {row.get('buyer_name')} ×{row.get('quantity')} ({row.get('created_at', '')[:16]})"
+    if table == "stock_adjustments":
+        return f"kiểm kê {row.get('difference'):+} ({row.get('created_at', '')[:16]})"
+    if table == "price_changes":
+        return f"đổi giá {row.get('old_price')} → {row.get('new_price')} ({row.get('created_at', '')[:16]})"
     return f"nhập kho ×{row.get('quantity')} ({row.get('created_at', '')[:16]})"
 
 
@@ -516,10 +522,10 @@ def write_state(
                 raise RuntimeError(
                     f"Database đích chưa có bảng {', '.join(missing)} — hãy deploy code mới lên trước rồi sync."
                 )
-            for table in ("orders", "stock_imports", "translated_rules", "games", "customers"):
+            for table in ("orders", "stock_imports", "price_changes", "stock_adjustments", "translated_rules", "games", "customers"):
                 if table not in missing:
                     conn.execute(f"DELETE FROM {table}")
-            for table in ("games", "customers", "translated_rules", "orders", "stock_imports"):
+            for table in ("games", "customers", "translated_rules", "orders", "stock_imports", "price_changes", "stock_adjustments"):
                 if table in missing:
                     continue
                 cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]

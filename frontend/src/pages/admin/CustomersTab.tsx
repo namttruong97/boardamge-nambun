@@ -13,6 +13,7 @@ import {
   type Customer,
   type OrderItem,
 } from './shared';
+import { confirmDialog } from '../../components/ConfirmDialog';
 import MemberPricesPanel, { type MemberPriceGame } from './MemberPricesPanel';
 
 // --- Types & helpers ---------------------------------------------------------
@@ -370,7 +371,13 @@ export default function CustomersTab({ customers, orders, games, onChanged, show
   };
 
   const deleteCustomer = async (c: Customer) => {
-    if (!window.confirm(`Xoá khách ${c.display_name}? Thao tác này không hoàn tác được.`)) return;
+    const ok = await confirmDialog({
+      title: `Xoá khách ${c.display_name}?`,
+      message: 'Thông tin liên hệ và tư cách hội viên của khách sẽ bị xoá. Không hoàn tác được.',
+      confirmLabel: 'Xoá khách',
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       await apiRequest(`/api/customers/${c.id}`, { method: 'DELETE' });

@@ -85,6 +85,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
         )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders(customer_id)")
 
+    if "language" not in game_columns:
+        # Language of the game's components/rules: en (default) | zh | fr | de | it.
+        conn.execute("ALTER TABLE games ADD COLUMN language TEXT NOT NULL DEFAULT 'en'")
     if "member_price" not in game_columns:
         # Price for members, set by hand per game. NULL = not offered to members (hidden from their list).
         conn.execute("ALTER TABLE games ADD COLUMN member_price REAL")
@@ -179,6 +182,31 @@ def init_db(db_path: Path | None = None) -> None:
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS price_changes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+                old_price REAL NOT NULL,
+                new_price REAL NOT NULL,
+                old_member_price REAL,
+                new_member_price REAL,
+                reason TEXT NOT NULL DEFAULT 'manual',  -- 'manual' (edit form) | 'slow_stock' (suggested discount)
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_price_changes_game ON price_changes(game_id);
+
+            CREATE TABLE IF NOT EXISTS stock_adjustments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+                previous_stock INTEGER NOT NULL,
+                counted_stock INTEGER NOT NULL,
+                difference INTEGER NOT NULL,         -- counted - previous (negative = units missing)
+                unit_cost REAL NOT NULL DEFAULT 0,   -- import price at the time, to value the loss
+                reason TEXT NOT NULL DEFAULT 'other', -- lost | damaged | gift | demo | miscount | other
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_stock_adjustments_game ON stock_adjustments(game_id);
 
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,

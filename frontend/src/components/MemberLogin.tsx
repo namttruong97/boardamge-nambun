@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { useIsAdmin } from '../adminSession';
 import { fetchMemberChallenge, memberLogin, memberLogout, useMember } from '../member';
 
 /** Header button: "Hội viên" login (member code + captcha), or the member's name + logout. */
 export function MemberButton() {
+  const isAdmin = useIsAdmin();
   const { profile, checking } = useMember();
   const [open, setOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -16,6 +18,9 @@ export function MemberButton() {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [menuOpen]);
+
+  // Member login is for customers only; the logged-in admin already sees every price.
+  if (isAdmin) return null;
 
   if (profile) {
     return (
